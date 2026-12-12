@@ -1,148 +1,141 @@
 
-function paymentSummary(ds,fs=[],admin=false,pays=[]){
+function paymentSummary(ds, fs = [], admin = false, pays = []) {
+  const dutyMap = new Map(
+    ds.map(d => [String(d.id), d])
+  );
 
- const facultyName=id=>
-   fs.find(f=>String(f.id)===String(id))?.full_name||'Faculty';
+  const getMonth = p => {
+    const duty = dutyMap.get(String(p.duty_id));
+    const date = duty?.duty_date;
+    return date
+      ? date.slice(0, 7)
+      : "Duty Month unavailable";
+  };
 
- // Duty के महीने से Payment का महीना तय होगा,
- // Payment Date से नहीं।
- const getDutyMonth=p=>{
-   const duty=ds.find(d=>String(d.id)===String(p.duty_id));
-   const date=duty?.duty_date;
-   if(date && /^\d{4}-\d{2}/.test(date)) return date.slice(0,7);
+  const total = pays.reduce(
+    (s, p) => s + Number(p.amount || 0), 0
+  );
 
-   // पुराने रिकॉर्ड में Duty उपलब्ध न हो तो Payment Date fallback
-   return (p.payment_date||'').slice(0,7)||'unknown';
- };
+  const paid = pays
+    .filter(p => p.status === "paid")
+    .reduce((s, p) => s + Number(p.amount || 0), 0);
 
- const money=n=>'₹'+Number(n||0).toFixed(2);
+  const pending = total - paid;
 
- const getStats=list=>{
-   const total=list.reduce((s,p)=>s+Number(p.amount||0),0);
-   const paid=list.filter(p=>p.status==='paid')
-     .reduce((s,p)=>s+Number(p.amount||0),0);
-   const pending=list.filter(p=>p.status!=='paid')
-     .reduce((s,p)=>s+Number(p.amount||0),0);
+  const money = n => "₹" + Number(n || 0).toLocaleString("en-IN");
 
-   return {total,paid,pending};
- };
+  const months = {};
 
- const monthLabel=key=>{
-   if(key==='unknown') return 'तारीख उपलब्ध नहीं';
-   const d=new Date(key+'-01T00:00:00');
-   return isNaN(d.getTime())?key:
-     d.toLocaleDateString('hi-IN',{month:'long',year:'numeric'});
- };
+  pays.forEach(p => {
+    const month = getMonth(p);
+    if (!months[month]) months[month] = [];
+    months[month].push(p);
+  });
 
- const grouped={};
+  let html = `
+    <div class="payment-summary">
+      <div class="payment-box">
+        <b>Total Payment</b>
+        <h2>${money(total)}</h2>
+      </div>
+      <div class="payment-box">
+        <b>Paid Payment</b>
+        <h2>${money(paid)}</h2>
+      </div>
+      <div class="payment-box">
+        <b>Pending Payment</b>
+        <h2>${money(pending)}</h2>
+      </div>
+    </div>
+  `;
 
- pays.forEach(p=>{
-   const key=getDutyMonth(p);
-   if(!grouped[key]) grouped[key]=[];
-   grouped[key].push(p);
- });
+  Object.keys(months).sort().reverse().forEach(month => {
+    const list = months[month];
+    const monthTotal = list.reduce(
+      (s, p) => s + Number(p.amount || 0), 0
+    );
+    const monthPaid = list
+      .filter(p => p.status === "paid")
+      .reduce((s, p) => s + Number(p.amount || 0), 0);
 
- const overall=getStats(pays);
+    html += `
+      <div class="month-payment">
+        <h3>${month}</h3>
+        <p>Total: ${money(monthTotal)}</p>
+        <p>Paid: ${money(monthPaid)}</p>
+        <p>Pending: ${money(monthTotal - monthPaid)}</p>
+        <hr>
+    `;
 
- const monthly=Object.keys(grouped)
-   .sort((a,b)=>b.localeCompare(a))
-   .map(key=>{
-     const list=grouped[key];
-     const stats=getStats(list);
+    list.forEach(p => {
+      const faculty = fs.find(
+        f => String(f.id) === String(p.faculty_id)
+      );
 
-     const details=list.map(p=>{
-       const duty=ds.find(d=>String(d.id)===String(p.duty_id));
-       return `<div class="item">
-         ${admin?`<b>${esc(facultyName(p.faculty_id))}</b><br>`:''}
-         <b>${esc(duty?.duty_title||'Duty')}</b>
-         · ${money(p.amount)}
-         · <span class="pill ${p.status==='paid'?'ontime':'late'}">
-           ${p.status==='paid'?'Paid':'Pending'}
-         </span>
-         <br>
-         <small>
-           Duty Date: ${esc(duty?.duty_date||'रिकॉर्ड उपलब्ध नहीं')}
-           · Payment Date: ${esc(p.payment_date||'—')}
-         </small>
-       </div>`;
-     }).join('');
+      html += `
+        <div class="payment-row">
+          <b>${faculty?.name || "Faculty"}</b>
+          <span>${money(p.amount)}</span>
+          <span>${p.status === "paid" ? "Paid" : "Pending"}</span>
+          <small>Payment Date: ${p.payment_date || "—"}</small>
+          ${
+            admin
+              ? `<button onclick="editPayment('${p.id}')">Edit</button>`
+              : ""
+          }
+        </div>
+      `;
+    });
 
-     return `<div class="summary">
-       <h3>${monthLabel(key)}</h3>
-       <p><b>Total Payment:</b> ${money(stats.total)}</p>
-       <p><b>Paid Payment:</b> <span style="color:var(--green)">${money(stats.paid)}</span></p>
-       <p><b>Pending Payment:</b> <span style="color:var(--red)">${money(stats.pending)}</span></p>
-       ${details}
-     </div>`;
-   }).join('');
+    html += `</div>`;
+  });
 
- if(admin){
-   return `<div class="card">
-     <h2>💰 सभी Faculty की Month-wise Payment History</h2>
-     <div class="summary">
-       <p><b>Total Payment:</b> ${money(overall.total)}</p>
-       <p><b>Paid Payment:</b>
-         <span style="color:var(--green)">${money(overall.paid)}</span>
-       </p>
-       <p><b>Pending Payment:</b>
-         <span style="color:var(--red)">${money(overall.pending)}</span>
-       </p>
-     </div>
-     ${monthly||'<p>अभी कोई Payment दर्ज नहीं है।</p>'}
-   </div>`;
- }
+  return html;
+}
 
- const mine=pays.filter(p=>String(p.faculty_id)===String(me.id));
- const stats=getStats(mine);
+async function editPayment(id) {
+  if (!isAdmin) return alert("Only Admin can edit payment");
 
- // Faculty की Month-wise History
- const facultyGroups={};
- mine.forEach(p=>{
-   const key=getDutyMonth(p);
-   if(!facultyGroups[key]) facultyGroups[key]=[];
-   facultyGroups[key].push(p);
- });
+  const { data: p, error } = await sb
+    .from("portal_duty_payments")
+    .select("*")
+    .eq("id", id)
+    .single();
 
- const facultyMonthly=Object.keys(facultyGroups)
-   .sort((a,b)=>b.localeCompare(a))
-   .map(key=>{
-     const list=facultyGroups[key];
-     const s=getStats(list);
-     const details=list.map(p=>{
-       const duty=ds.find(d=>String(d.id)===String(p.duty_id));
-       return `<div class="item">
-         <b>${esc(duty?.duty_title||'Duty')}</b>
-         · ${money(p.amount)}
-         · <span class="pill ${p.status==='paid'?'ontime':'late'}">
-           ${p.status==='paid'?'Paid':'Pending'}
-         </span><br>
-         <small>
-           Duty Date: ${esc(duty?.duty_date||'रिकॉर्ड उपलब्ध नहीं')}
-           · Payment Date: ${esc(p.payment_date||'—')}
-         </small>
-       </div>`;
-     }).join('');
+  if (error || !p) return alert("Payment not found");
 
-     return `<div class="summary">
-       <h3>${monthLabel(key)}</h3>
-       <p><b>Total:</b> ${money(s.total)}</p>
-       <p><b>Paid:</b> <span style="color:var(--green)">${money(s.paid)}</span></p>
-       <p><b>Pending:</b> <span style="color:var(--red)">${money(s.pending)}</span></p>
-       ${details}
-     </div>`;
-   }).join('');
+  const amount = prompt("Enter payment amount:", p.amount);
+  if (amount === null) return;
 
- return `<div class="card">
-   <h2>💰 मेरा Month-wise Duty Payment</h2>
-   <div class="summary">
-     <p><b>Total Payment:</b> ${money(stats.total)}</p>
-     <p><b>Paid Payment:</b>
-       <span style="color:var(--green)">${money(stats.paid)}</span>
-     </p>
-     <p><b>Pending Payment:</b>
-       <span style="color:var(--red)">${money(stats.pending)}</span>
-     </p>
-   </div>
-   ${facultyMonthly||'<p>अभी कोई Payment रिकॉर्ड नहीं है।</p>'}
- </div>`;
+  const payment_date = prompt(
+    "Enter payment date (YYYY-MM-DD):",
+    p.payment_date || ""
+  );
+  if (payment_date === null) return;
+
+  const status = prompt(
+    "Enter status: paid or pending",
+    p.status
+  );
+  if (status === null) return;
+
+  if (!Number.isFinite(Number(amount)) || Number(amount) < 0)
+    return alert("Invalid amount");
+
+  if (!["paid", "pending"].includes(status.toLowerCase()))
+    return alert("Status must be paid or pending");
+
+  const { error: updateError } = await sb
+    .from("portal_duty_payments")
+    .update({
+      amount: Number(amount),
+      payment_date,
+      status: status.toLowerCase()
+    })
+    .eq("id", id);
+
+  if (updateError) return alert(updateError.message);
+
+  alert("Payment updated successfully");
+  await showTab("duty");
 }
