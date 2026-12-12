@@ -127,6 +127,7 @@ const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 let me=null,profile=null,tab='home';
 let currentPayments=[];
 let currentDuties=[];
+let selectedDutyMonth='all';
 
 const LATE_WARNING='जो भी फैकल्टी निर्धारित Reporting Time पर नहीं पहुँचेगी, उसकी अगली बार ड्यूटी नहीं लगाई जाएगी। कृपया समय का विशेष ध्यान रखें। समय पर रिपोर्ट करना अनिवार्य है।';
 const $=id=>document.getElementById(id);
@@ -468,6 +469,30 @@ async function showTab(t){
 
    const paymentsForDuty=id=>currentPayments.filter(p=>String(p.duty_id)===String(id));
 
+   /* Month-wise Duty Filter */
+   const dutyMonths=[...new Set(displayDuties
+    .filter(d=>d.duty_date)
+    .map(d=>String(d.duty_date).slice(0,7))
+   )].sort((a,b)=>b.localeCompare(a));
+
+   if(selectedDutyMonth!=='all'&&!dutyMonths.includes(selectedDutyMonth)){
+    selectedDutyMonth='all';
+   }
+
+   const filteredDuties=selectedDutyMonth==='all'
+    ?displayDuties
+    :displayDuties.filter(d=>String(d.duty_date||'').slice(0,7)===selectedDutyMonth);
+
+   const filteredDutyIds=new Set(filteredDuties.map(d=>String(d.id)));
+
+   const filteredPayments=currentPayments.filter(p=>
+    filteredDutyIds.has(String(p.duty_id))
+   );
+
+   const monthOptions=dutyMonths.map(m=>
+    `<option value="${esc(m)}" ${selectedDutyMonth===m?'selected':''}>${esc(monthLabel(m))}</option>`
+   ).join('');
+
    v.innerHTML=(profile.role==='admin'?`
    <div class="card">
    <h2>नई Duty Assign करें</h2>
@@ -489,11 +514,26 @@ async function showTab(t){
    <button id="saveDuty">Duty Assign करें</button>
    <p class="muted">डिफ़ॉल्ट Reporting Time 07:30 AM है।</p>
    </div>`:'')+
-   paymentSummary(displayDuties,fs,profile.role==='admin',currentPayments)+
+   `<div class="card">
+   <h2>📅 Month-wise Duty Filter</h2>
+   <label>ड्यूटी का महीना चुनें</label>
+   <select id="dutyMonthFilter">
+    <option value="all" ${selectedDutyMonth==='all'?'selected':''}>सभी महीने (All Months)</option>
+    ${monthOptions}
+   </select>
+   <p class="muted">चुने गए महीने की Duty और उससे संबंधित Payment ही दिखाई जाएगी।</p>
+   </div>`+
+   paymentSummary(filteredDuties,fs,profile.role==='admin',filteredPayments)+
    `<div class="card">
    <h2>${profile.role==='admin'?'सभी Duties':'मेरी Duties / Notifications'}</h2>
-   ${displayDuties.map(d=>dutyCard(d,profile.role==='admin',paymentsForDuty(d.id))).join('')||'अभी कोई Duty नहीं है।'}
+   <p class="muted">कुल Duties: ${filteredDuties.length}</p>
+   ${filteredDuties.map(d=>dutyCard(d,profile.role==='admin',paymentsForDuty(d.id))).join('')||'इस महीने कोई Duty नहीं है।'}
    </div>`;
+
+   $('dutyMonthFilter').onchange=()=>{
+    selectedDutyMonth=$('dutyMonthFilter').value;
+    showTab('duty');
+   };
 
    if($('saveDuty'))$('saveDuty').onclick=async()=>{
     const facultyId=$('dFaculty').value;
