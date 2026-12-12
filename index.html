@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>MIMT Faculty Portal</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>
+:root{--navy:#14243b;--blue:#2457c5;--bg:#f3f6fb;--ink:#182235;--muted:#65738a;--line:#dce4ef;--white:#fff;--red:#b42318;--green:#067647}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px system-ui,-apple-system,Segoe UI,sans-serif}
+header{background:var(--navy);color:white;padding:18px 16px}header h1{font-size:21px;margin:0}header p{margin:5px 0 0;color:#d8e2f0;font-size:13px}
+main{max-width:900px;margin:22px auto;padding:0 14px}.card{background:white;border:1px solid var(--line);border-radius:14px;padding:18px;margin-bottom:15px;box-shadow:0 3px 12px #14243b0a}
+h2{font-size:18px;margin:0 0 14px}.row{display:flex;gap:10px;flex-wrap:wrap}.row>*{flex:1;min-width:180px}
+label{display:block;font-weight:600;font-size:13px;margin:12px 0 5px}input,select,textarea{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit;background:#fff}
+button{border:0;border-radius:9px;padding:12px 15px;background:var(--blue);color:white;font-weight:700;font:inherit;cursor:pointer;margin:8px 7px 0 0}
+button.secondary{background:#e9eef7;color:var(--navy)}button.danger{background:#a52828}
+small,.muted{color:var(--muted)}.hidden{display:none!important}.msg{padding:10px;border-radius:9px;background:#eff6ff;margin:10px 0}.error{background:#fff1f0;color:var(--red)}.success{background:#ecfdf3;color:var(--green)}
+nav{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}nav button{margin:0}.item{padding:12px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
+</style>
+</head>
+<body>
+<header><h1>🏫 MIMT Faculty Portal</h1><p>Modern Education Complex · Dadabari, Kota</p></header>
+<main>
+<div id="notice" class="msg">साझा पोर्टल लॉगिन और रजिस्ट्रेशन। पहली बार इस्तेमाल से पहले साथ दी गई SQL सेटअप फाइल चलाएँ।</div>
+<section id="auth">
+<div class="card">
+<h2>🔐 Login</h2>
+<label>ईमेल आईडी</label><input id="loginId" type="email" placeholder="name@example.com" autocomplete="email">
+<label>Password</label><input id="loginPass" type="password" placeholder="Password">
+<button id="loginBtn">Login</button>
+<button class="secondary" id="forgotBtn">पासवर्ड भूल गए?</button>
+<button class="secondary" id="showReg">📝 New Faculty Registration</button>
+</div>
+<div class="card hidden" id="regCard">
+<h2>📝 नया Faculty Registration</h2>
+<label>पूरा नाम</label><input id="regName" placeholder="अपना पूरा नाम">
+<label>ईमेल आईडी</label><input id="regEmail" type="email" placeholder="name@example.com" autocomplete="email">
+<label>मोबाइल नंबर (अनिवार्य)</label><input id="regPhone" inputmode="numeric" maxlength="10" placeholder="10 अंकों का मोबाइल नंबर">
+<label>Password</label><input id="regPass" type="password" placeholder="कम से कम 8 अक्षर">
+<label>Confirm Password</label><input id="regPass2" type="password" placeholder="Password दोबारा लिखें">
+<button id="regBtn">Register</button><button class="secondary" id="hideReg">वापस Login</button>
+<p class="muted">रजिस्ट्रेशन के लिए ईमेल और मोबाइल दोनों जरूरी हैं। Admin Approval नहीं लगेगा। ईमेल पुष्टि के लिए लिंक/कोड आ सकता है; पासवर्ड ईमेल में नहीं भेजा जाएगा।</p>
+</div>
+<div class="card hidden" id="resetCard">
+<h2>🔑 नया Password सेट करें</h2>
+<label>नया Password</label><input id="newPass" type="password" placeholder="कम से कम 8 अक्षर">
+<label>Confirm Password</label><input id="newPass2" type="password" placeholder="Password दोबारा लिखें">
+<button id="savePassBtn">Password बदलें</button>
+</div>
+</section>
+<section id="app" class="hidden">
+<div class="card">
+<div class="row"><div><h2 id="welcome">Dashboard</h2><small id="roleText"></small></div><div style="text-align:right"><button class="secondary" id="logoutBtn">Logout</button></div></div>
+</div>
+<nav id="tabs"></nav>
+<div id="view"></div>
+</section>
+</main>
+<footer>MIMT Faculty Portal · सुरक्षित लॉगिन के लिए अपना Password किसी से साझा न करें।</footer>
+<script>
+const SUPABASE_URL='https://gphopssqakubswmtwnjw.supabase.co';
+const SUPABASE_KEY='sb_publishable_bFPiWFEOh8mNquxHfYXm8A_yEYpCSvK';
+const ADMIN_EMAIL='Newlovestatus2018@gmail.com';
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+let me=null,profile=null,tab='home';
+const $=id=>document.getElementById(id);
+function say(t,kind=''){const n=$('notice');n.textContent=t;n.className='msg '+kind;}
+function validPhone(p){return /^[6-9]\d{9}$/.test(p);}
+const SITE_URL='https://newlovestatus2018-cpu.github.io/MIMT-FACULTY-PORTAL2026-27/';
+async function login(){
+ const email=$('loginId').value.trim().toLowerCase(),pass=$('loginPass').value;
+ if(!email||!email.includes('@')||!pass)return say('सही ईमेल आईडी और Password भरें।','error');
+ const {data,error}=await sb.auth.signInWithPassword({email,password:pass});
+ if(error)return say('Login नहीं हुआ: '+error.message,'error');
+ await loadProfile(data.user);
+}
+async function register(){
+ const name=$('regName').value.trim(),email=$('regEmail').value.trim().toLowerCase(),phone=$('regPhone').value.trim(),p=$('regPass').value,p2=$('regPass2').value;
+ if(name.length<2)return say('पूरा नाम लिखें।','error');
+ if(!email||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))return say('सही ईमेल आईडी लिखें।','error');
+ if(!validPhone(phone))return say('सही 10 अंकों का भारतीय मोबाइल नंबर लिखें।','error');
+ if(p.length<8)return say('Password कम से कम 8 अक्षर का रखें।','error');
+ if(p!==p2)return say('दोनों Password एक जैसे नहीं हैं।','error');
+ $('regBtn').disabled=true;
+ const {data,error}=await sb.auth.signUp({email,password:p,options:{emailRedirectTo:SITE_URL,data:{full_name:name,login_id:phone,phone}}});
+ $('regBtn').disabled=false;
+ if(error)return say('Registration नहीं हुआ: '+error.message,'error');
+ if(!data.session){return say('Registration अनुरोध सफल। अपने ईमेल में आए पुष्टि लिंक पर क्लिक करें। फिर इसी ईमेल और बनाए Password से Login करें।', 'success');}
+ await ensureProfile(data.user);
+ say('Registration सफल! अब लॉगिन हो रहा है।','success');await loadProfile(data.user);
+}
+async function ensureProfile(user){
+ const {data,error}=await sb.from('portal_profiles').select('id,login_id,full_name,role').eq('id',user.id).maybeSingle();
+ if(error)throw error;
+ if(data)return data;
+ const meta=user.user_metadata||{};const phone=meta.login_id||meta.phone;const name=meta.full_name;
+ if(!phone||!name)throw new Error('Faculty प्रोफाइल जानकारी नहीं मिली।');
+ const {error:rpcErr}=await sb.rpc('register_faculty_profile',{p_login_id:phone,p_full_name:name});
+ if(rpcErr)throw rpcErr;
+ const {data:created,error:readErr}=await sb.from('portal_profiles').select('id,login_id,full_name,role').eq('id',user.id).single();
+ if(readErr)throw readErr;return created;
+}
+async function sendReset(){
+ const email=$('loginId').value.trim().toLowerCase();
+ if(!email||!email.includes('@'))return say('पहले Login वाले Email बॉक्स में अपनी ईमेल आईडी लिखें।','error');
+ const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:SITE_URL});
+ if(error)return say('Reset ईमेल नहीं भेजा गया: '+error.message,'error');
+ say('Password बदलने का सुरक्षित लिंक आपके ईमेल पर भेज दिया गया है।','success');
+}
+async function saveNewPassword(){
+ const p=$('newPass').value,p2=$('newPass2').value;
+ if(p.length<8)return say('Password कम से कम 8 अक्षर का रखें।','error');
+ if(p!==p2)return say('दोनों Password एक जैसे नहीं हैं।','error');
+ const {error}=await sb.auth.updateUser({password:p});
+ if(error)return say('Password नहीं बदला: '+error.message,'error');
+ $('resetCard').classList.add('hidden');say('नया Password सफलतापूर्वक सेट हो गया। अब Login करें।','success');await sb.auth.signOut();
+}
+async function loadProfile(user){
+ let data;
+ try{data=await ensureProfile(user);}catch(e){say('लॉगिन हुआ, लेकिन Faculty Profile नहीं बनी: '+(e.message||e),'error');return;}
+ me=user;profile=data;$('auth').classList.add('hidden');$('app').classList.remove('hidden');
+ $('welcome').textContent='नमस्ते, '+data.full_name;$('roleText').textContent=data.role==='admin'?'Admin':'Faculty';
+ renderTabs();await showTab('home');say('लॉगिन सफल।','success');
+}
+function renderTabs(){
+ const names=profile.role==='admin'?[['home','Dashboard'],['faculty','Faculty'],['duty','Duty Assign'],['exams','Exam Schedule'],['requests','Requests']]:[['home','Dashboard'],['duty','My Duties'],['exams','Exam Schedule'],['attendance','Attendance'],['requests','My Requests']];
+ $('tabs').innerHTML=names.map(([k,v])=>`<button class="${tab===k?'':'secondary'}" data-tab="${k}">${v}</button>`).join('');
+ $('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
+}
+async function rows(table,order='created_at'){let q=sb.from(table).select('*').order(order,{ascending:false});let {data,error}=await q;if(error)throw error;return data||[]}
+function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+async function showTab(t){tab=t;renderTabs();const v=$('view');v.innerHTML='<div class="card">लोड हो रहा है…</div>';
+try{
+ if(t==='home'){
+  const ds=await rows('portal_duties'),es=await rows('portal_exams','exam_date');
+  v.innerHTML=`<div class="card"><h2>📌 ${profile.role==='admin'?'Admin Dashboard':'Faculty Dashboard'}</h2><p>Exam Schedule: ${es.length} · ${profile.role==='admin'?'कुल Duties':'आपकी Duties'}: ${ds.length}</p><p class="muted">${profile.role==='faculty'?'आपको केवल आपकी जानकारी दिखाई जाती है।':'यहाँ से Faculty, Duty और Exam Schedule संभालें।'}</p></div>`;
+ }
+ if(t==='faculty'){
+  const fs=await rows('portal_profiles','full_name');v.innerHTML='<div class="card"><h2>Faculty List</h2>'+fs.filter(x=>x.role==='faculty').map(x=>`<div class="item"><b>${esc(x.full_name)}</b><br><small>Login ID: ${esc(x.login_id)}</small></div>`).join('')+'</div>';
+ }
+ if(t==='duty'){
+  const [ds,fs]=await Promise.all([rows('portal_duties'),profile.role==='admin'?rows('portal_profiles','full_name'):Promise.resolve([])]);
+  v.innerHTML=(profile.role==='admin'?`<div class="card"><h2>नई Duty Assign करें</h2><label>Faculty</label><select id="dFaculty">${fs.filter(x=>x.role==='faculty').map(x=>`<option value="${x.id}">${esc(x.full_name)} (${esc(x.login_id)})</option>`).join('')}</select><label>Duty</label><input id="dTitle" placeholder="जैसे Exam Duty - Room 2"><label>तारीख</label><input id="dDate" type="date"><button id="saveDuty">Duty Assign करें</button></div>`:'')+`<div class="card"><h2>${profile.role==='admin'?'सभी Duties':'मेरी Duties'}</h2>${ds.map(d=>`<div class="item"><b>${esc(d.duty_title)}</b><br><small>${esc(d.duty_date||'')}</small></div>`).join('')||'अभी कोई Duty नहीं है।'}</div>`;
+  if($('saveDuty'))$('saveDuty').onclick=async()=>{const {error}=await sb.from('portal_duties').insert({faculty_id:$('dFaculty').value,duty_title:$('dTitle').value.trim(),duty_date:$('dDate').value});if(error)say(error.message,'error');else{say('Duty assign हो गई। Faculty के पोर्टल में दिखाई देगी।','success');showTab('duty');}};
+ }
+ if(t==='exams'){
+  const es=await rows('portal_exams','exam_date');v.innerHTML=(profile.role==='admin'?`<div class="card"><h2>Exam Schedule जोड़ें</h2><label>Exam का नाम</label><input id="eName" placeholder="Exam name"><label>तारीख</label><input id="eDate" type="date"><button id="saveExam">Schedule Publish करें</button></div>`:'')+`<div class="card"><h2>Exam Schedule</h2>${es.map(e=>`<div class="item"><b>${esc(e.exam_name)}</b><br><small>${esc(e.exam_date||'')}</small></div>`).join('')||'कोई Exam Schedule नहीं है।'}</div>`;
+  if($('saveExam'))$('saveExam').onclick=async()=>{const {error}=await sb.from('portal_exams').insert({exam_name:$('eName').value.trim(),exam_date:$('eDate').value});if(error)say(error.message,'error');else{say('Exam Schedule publish हो गया।','success');showTab('exams');}};
+ }
+ if(t==='attendance'){
+  const as=await rows('portal_attendance');const mine=as.filter(a=>a.faculty_id===me.id);
+  v.innerHTML=`<div class="card"><h2>Attendance</h2><p>आज की उपस्थिति के लिए Check In / Check Out दबाएँ। GPS अभी सक्रिय नहीं है।</p><button id="checkIn">Check In</button><button id="checkOut" class="secondary">Check Out</button></div><div class="card"><h2>मेरी Attendance</h2>${mine.map(a=>`<div class="item">In: ${esc(a.check_in)}<br>Out: ${esc(a.check_out||'अभी नहीं')}</div>`).join('')||'रिकॉर्ड नहीं है।'}</div>`;
+  $('checkIn').onclick=async()=>{const {error}=await sb.from('portal_attendance').insert({faculty_id:me.id,check_in:new Date().toISOString()});if(error)say(error.message,'error');else showTab('attendance');};
+  $('checkOut').onclick=async()=>{const a=mine.find(x=>!x.check_out);if(!a)return say('खुला Check In रिकॉर्ड नहीं मिला।','error');const {error}=await sb.from('portal_attendance').update({check_out:new Date().toISOString()}).eq('id',a.id);if(error)say(error.message,'error');else showTab('attendance');};
+ }
+ if(t==='requests'){
+  const rs=await rows('portal_requests');v.innerHTML=`<div class="card"><h2>${profile.role==='admin'?'Faculty Requests':'Request भेजें'}</h2>${profile.role==='faculty'?`<label>Request Type</label><select id="rType"><option>Leave</option><option>Duty Change</option><option>Problem</option></select><label>विवरण</label><textarea id="rMsg"></textarea><button id="sendReq">भेजें</button>`:''}${rs.map(r=>`<div class="item"><b>${esc(r.request_type)}</b> · ${esc(r.status)}<br>${esc(r.message)}</div>`).join('')||'कोई Request नहीं है।'}</div>`;
+  if($('sendReq'))$('sendReq').onclick=async()=>{const {error}=await sb.from('portal_requests').insert({faculty_id:me.id,request_type:$('rType').value,message:$('rMsg').value});if(error)say(error.message,'error');else{say('Request भेज दी गई।','success');showTab('requests');}};
+ }
+}catch(e){v.innerHTML=`<div class="card msg error">डेटा लोड नहीं हुआ: ${esc(e.message||e)}</div>`;}
+}
+$('loginBtn').onclick=login;$('regBtn').onclick=register;$('forgotBtn').onclick=sendReset;$('savePassBtn').onclick=saveNewPassword;$('showReg').onclick=()=>$('regCard').classList.remove('hidden');$('hideReg').onclick=()=>$('regCard').classList.add('hidden');
+$('logoutBtn').onclick=async()=>{await sb.auth.signOut();me=profile=null;$('app').classList.add('hidden');$('auth').classList.remove('hidden');say('आप Logout हो गए।');};
+sb.auth.onAuthStateChange(async(event,session)=>{
+ if(event==='PASSWORD_RECOVERY'){$('auth').classList.remove('hidden');$('resetCard').classList.remove('hidden');say('अब नया Password सेट करें।','success');}
+});
+(async()=>{const {data}=await sb.auth.getSession();if(data.session)await loadProfile(data.session.user);})();
+</script>
+</body></html>
