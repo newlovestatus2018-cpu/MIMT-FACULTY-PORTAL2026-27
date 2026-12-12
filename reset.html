@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="hi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MIMT Password Reset</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<style>body{font:16px system-ui;background:#f3f6fb;color:#182235;margin:0;padding:24px}.card{max-width:480px;margin:8vh auto;background:white;padding:22px;border-radius:14px;box-shadow:0 3px 16px #14243b18}input,button{box-sizing:border-box;width:100%;padding:13px;margin:8px 0;border-radius:8px;font:inherit}input{border:1px solid #cbd5e1}button{border:0;background:#2457c5;color:white;font-weight:700}.msg{padding:10px;background:#eff6ff;border-radius:8px;white-space:pre-wrap}.hidden{display:none}</style></head>
+<body><div class="card"><h2>🔐 नया Password सेट करें</h2><p>ईमेल के Reset लिंक से यहाँ आए हैं। अपना नया Password दो बार भरें।</p>
+<div id="status" class="msg">Reset लिंक जाँचा जा रहा है…</div><div id="form" class="hidden">
+<label>नया Password</label><input id="p1" type="password" autocomplete="new-password" minlength="8" placeholder="कम से कम 8 अक्षर">
+<label>Confirm Password</label><input id="p2" type="password" autocomplete="new-password" minlength="8" placeholder="दोबारा Password लिखें">
+<button id="save">नया Password सेव करें</button></div></div>
+<script>
+const sb=window.supabase.createClient('https://gphopssqakubswmtwnjw.supabase.co','sb_publishable_bFPiWFEOh8mNquxHfYXm8A_yEYpCSvK');
+const status=document.getElementById('status'), form=document.getElementById('form');
+function msg(t){status.textContent=t;}
+let ready=false;
+async function showWhenSession(){const {data,error}=await sb.auth.getSession();if(error){msg('Reset session नहीं खुला: '+error.message+'। कृपया नया Reset Email भेजें।');return;}if(data.session){ready=true;form.classList.remove('hidden');msg('अब नया Password और Confirm Password भरें।');}else{msg('Reset लिंक मान्य नहीं है या समाप्त हो गया है। Login पेज से नया Reset Email भेजें।');}}
+sb.auth.onAuthStateChange(async(event,session)=>{if(event==='PASSWORD_RECOVERY' && session){ready=true;form.classList.remove('hidden');msg('अब नया Password और Confirm Password भरें।');}});
+(async()=>{const hasRecovery=location.href.includes('type=recovery') || new URLSearchParams(location.search).has('code') || location.hash.includes('access_token');if(!hasRecovery){msg('यह Password Reset पेज है। पहले Login पेज से नया Reset Email मँगाएँ।');return;}await showWhenSession();})();
+document.getElementById('save').onclick=async()=>{if(!ready){msg('Reset session उपलब्ध नहीं है। नया Reset Email मँगाएँ।');return;}const a=document.getElementById('p1').value,b=document.getElementById('p2').value;if(a.length<8){msg('Password कम से कम 8 अक्षर का रखें।');return;}if(a!==b){msg('दोनों Password एक जैसे नहीं हैं।');return;}const btn=document.getElementById('save');btn.disabled=true;const {error}=await sb.auth.updateUser({password:a});btn.disabled=false;if(error){msg('Password सेव नहीं हुआ: '+error.message);return;}await sb.auth.signOut();form.classList.add('hidden');msg('Password सफलतापूर्वक बदल गया। अब Portal Login पेज पर जाकर नए Password से Login करें।');};
+</script></body></html>
