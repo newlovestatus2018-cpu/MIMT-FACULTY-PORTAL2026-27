@@ -1,0 +1,11 @@
+{
+  "id": "/",
+  "name": "MIMT Faculty Portal",
+  "short_name": "MIMT Portal",
+  "description": "MIMT Faculty Duty and Payment Portal",
+  "start_url": "/MIMT-FACULTY-PORTAL-/",
+  "scope": "/MIMT-FACULTY-PORTAL-/",
+  "display": "standalone",
+  "background_color": "#f3f6fb",
+  "theme_color": "#14243b"
+}
