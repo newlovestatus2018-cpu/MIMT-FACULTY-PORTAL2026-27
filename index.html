@@ -96,13 +96,6 @@ nav button{font-size:13px;padding:10px 14px}
 <button class="secondary" id="forgotBtn">Forgot Password</button>
 <button class="secondary" id="showReg">📝 New Faculty Registration</button>
 </div>
-<!-- APK download button: publish the APK at the GitHub release URL below after building it. -->
-<div class="card">
-<a class="app-download" href="https://github.com/newlovestatus2018-cpu/MIMT-FACULTY-PORTAL-/releases/latest/download/MIMT-Faculty-Portal.apk" download>
-📲 Android App Download (APK)
-</a>
-<p class="download-note">मोबाइल में MIMT Faculty Portal ऐप इंस्टॉल करें।</p>
-</div>
 <div class="card hidden" id="regCard">
 <h2>📝 नया Faculty Registration</h2>
 <label>पूरा नाम</label><input id="regName" placeholder="अपना पूरा नाम">
@@ -171,6 +164,8 @@ async function loadProfile(user){
  renderTabs();await showTab('home');say('लॉगिन सफल।','success');
 }
 function renderTabs(){
+ if(profile.role!=='admin'){ $('tabs').innerHTML=''; $('tabs').style.display='none'; return; }
+ $('tabs').style.display='flex';
  const names=profile.role==='admin'?[['home','Dashboard'],['faculty','Faculty Management'],['duty','Duties & Payments'],['exams','Exam Schedule'],['attendance','Attendance'],['requests','Requests']]:[['home','My Dashboard'],['duty','My Duties & Payments'],['exams','Exam Schedule'],['attendance','My Attendance'],['requests','My Requests']];
  $('tabs').innerHTML=names.map(([k,v])=>`<button class="${tab===k?'':'secondary'}" data-tab="${k}">${v}</button>`).join('');
  $('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
@@ -213,8 +208,44 @@ function paymentSummary(ds,fs=[],admin=false,pays=[]){
  const monthly=grouped(mine).map(g=>`<h3>${g.key==='unknown'?'तारीख उपलब्ध नहीं':monthLabel(g.key+'-01')}</h3>${g.items.map(p=>{const d=ds.find(x=>String(x.id)===String(p.duty_id));return `<div class="item"><b>₹${Number(p.amount).toFixed(2)}</b> · ${p.status==='paid'?'Paid':'Pending'}<br><small>${esc(d?.duty_title||'Duty')} · Duty: ${esc(d?.duty_date||'रिकॉर्ड सुरक्षित')} · Payment: ${esc(p.payment_date||'—')}</small></div>`;}).join('')}`).join('');
  return `<div class="card"><h2>💰 मेरा Month-wise Duty Payment</h2><span class="money">₹${mt.toFixed(2)}</span><p>Paid: <b>₹${mp.toFixed(2)}</b> · Pending: <b>₹${(mt-mp).toFixed(2)}</b></p>${monthly||'<p>अभी कोई Payment रिकॉर्ड नहीं है।</p>'}</div>`;
 }
-async function showTab(t){tab=t;renderTabs();const v=$('view');v.innerHTML='<div class="card">लोड हो रहा है…</div>';
+async function showTab(t){if(profile&&profile.role!=='admin')t='home';tab=t;renderTabs();const v=$('view');v.innerHTML='<div class="card">लोड हो रहा है…</div>';
 try{
+ if(t==='home' && profile.role!=='admin'){
+  const [{data:ds,error:de},es,payRows]=await Promise.all([
+   sb.from('portal_duties').select('*').eq('faculty_id',me.id).order('duty_date',{ascending:false}),
+   rows('portal_exams','exam_date'),
+   rows('portal_duty_payments','created_at')
+  ]);
+  if(de)throw de;
+  const duties=ds||[],payments=(payRows||[]).filter(p=>String(p.faculty_id)===String(me.id));
+  const total=payments.reduce((n,p)=>n+Number(p.amount||0),0),paid=payments.filter(p=>p.status==='paid').reduce((n,p)=>n+Number(p.amount||0),0),pending=total-paid;
+  const completed=duties.filter(d=>!!d.checked_in_at),upcomingExams=(es||[]).filter(e=>e.exam_date&&e.exam_date>=new Date().toISOString().slice(0,10)).sort((a,b)=>a.exam_date.localeCompare(b.exam_date));
+  const money=n=>'₹'+Number(n||0).toLocaleString('en-IN',{maximumFractionDigits:2});
+  const monthKeys=Array.from({length:6},(_,i)=>{const d=new Date();d.setDate(1);d.setMonth(d.getMonth()-(5-i));return d.toISOString().slice(0,7)});
+  const monthNames=monthKeys.map(k=>new Date(k+'-01T00:00:00').toLocaleDateString('en-IN',{month:'short'}));
+  const monthlyAssigned=monthKeys.map(k=>duties.filter(d=>(d.duty_date||'').startsWith(k)).length);
+  const monthlyDone=monthKeys.map(k=>duties.filter(d=>(d.duty_date||'').startsWith(k)&&!!d.checked_in_at).length);
+  const maxCount=Math.max(1,...monthlyAssigned);
+  const bars=monthKeys.map((k,i)=>`<div class="bar-col"><div class="bar-value">${monthlyDone[i]}/${monthlyAssigned[i]}</div><div class="bar-track" style="display:flex;align-items:flex-end"><div style="width:50%;height:${monthlyAssigned[i]/maxCount*100}%;background:#9bb0ff;border-radius:7px 0 0 0"></div><div style="width:50%;height:${monthlyDone[i]/maxCount*100}%;background:linear-gradient(180deg,#42c99a,#07966a);border-radius:0 7px 0 0"></div></div><div class="bar-label">${monthNames[i]}</div></div>`).join('');
+  const examHtml=upcomingExams.map(e=>`<div class="item"><b>${esc(e.exam_name||'Exam')}</b><br><small>Exam Date: ${esc(e.exam_date)}</small></div>`).join('')||'<p>अभी कोई आगामी Exam Schedule उपलब्ध नहीं है।</p>';
+  const dutyDates=duties.map(d=>`<div class="mini-row"><span>${esc(d.duty_date||'तारीख उपलब्ध नहीं')}</span><div class="mini-track"><div class="mini-fill" style="width:${d.checked_in_at?'100%':'0%'};background:${d.checked_in_at?'linear-gradient(90deg,#42c99a,#07966a)':'#dce4ef'}"></div></div><b>${d.checked_in_at?'Done':'Assigned'}</b></div>`).join('')||'<p>अभी कोई Duty Assign नहीं हुई है।</p>';
+  const photoDuties=await Promise.all(duties.map(async d=>{if(!d.checkin_photo_path)return d;const {data}=await sb.storage.from('duty-checkin-photos').createSignedUrl(d.checkin_photo_path,3600);return {...d,checkin_photo_url:data?.signedUrl||''};}));
+  v.innerHTML=`<div class="dashboard-head"><div><h2>My Faculty Dashboard</h2><p>${new Date().toLocaleDateString('en-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'})} · आपकी व्यक्तिगत Duty रिपोर्ट</p></div><span class="pill">FACULTY</span></div>
+   <div class="kpi-grid">
+    <div class="kpi"><div class="k-label">TOTAL ASSIGNED DUTIES</div><div class="k-value">${duties.length}</div><div class="k-foot">आपको कुल Assign हुई Duties</div></div>
+    <div class="kpi"><div class="k-label">COMPLETED DUTIES</div><div class="k-value">${completed.length}</div><div class="k-foot">फोटो Check-in पूरी हुई</div></div>
+    <div class="kpi"><div class="k-label">COMPLETED SHIFTS</div><div class="k-value">${completed.length}</div><div class="k-foot">Check-in के आधार पर</div></div>
+    <div class="kpi"><div class="k-label">TOTAL EARNINGS</div><div class="k-value">${money(total)}</div><div class="k-foot">Paid ${money(paid)} · Pending ${money(pending)}</div></div>
+   </div>
+   <div class="chart-card"><div class="chart-title">My Duty & Shift Graph</div><div class="chart-sub">पिछले 6 महीनों की Assign और पूरी हुई Duties · हर महीने के ऊपर Done / Assigned</div><div class="bar-chart">${bars}</div><div class="legend" style="display:flex;gap:18px;margin-top:12px"><span><i class="dot" style="background:#9bb0ff"></i>Assigned</span><span><i class="dot" style="background:#07966a"></i>Completed / Shift Done</span></div></div>
+   <div class="chart-grid"><div class="chart-card"><div class="chart-title">मेरी Payment Summary</div><div class="chart-sub">कुल अर्जित, Paid और Pending</div><div class="donut-wrap"><div class="donut" style="--paid:${total?Math.round(paid/total*100):0}%"><div class="donut-center"><b>${total?Math.round(paid/total*100):0}%</b><small>Paid</small></div></div><div class="legend"><span><i class="dot" style="background:#07966a"></i>Paid · ${money(paid)}</span><span><i class="dot" style="background:#f0ad3d"></i>Pending · ${money(pending)}</span><span><i class="dot" style="background:#dce4ef"></i>Total · ${money(total)}</span></div></div></div>
+   <div class="chart-card"><div class="chart-title">Upcoming Exam Dates</div><div class="chart-sub">आपके संस्थान के प्रकाशित Exam Schedule</div>${examHtml}</div></div>
+   <div class="card"><h2>मेरी Duty की तारीखें</h2><p class="muted">हर तारीख के सामने Duty की स्थिति दिखाई गई है।</p><div class="mini-list">${dutyDates}</div></div>
+   <div class="card"><h2>मेरी Assigned Duties</h2><p class="muted">केवल आपकी Duties दिखाई जा रही हैं। उपलब्धता का जवाब और फोटो Check-in यहीं से करें।</p><div id="facultyDutyList">${photoDuties.map(d=>dutyCard(d,false,null)).join('')||'अभी कोई Duty Assign नहीं हुई है।'}</div></div>`;
+  v.querySelectorAll('[data-duty-response]').forEach(btn=>btn.onclick=async()=>{btn.disabled=true;const {error}=await sb.rpc('faculty_respond_duty',{p_duty_id:Number(btn.dataset.dutyResponse),p_response:btn.dataset.response});if(error){btn.disabled=false;return say('जवाब सेव नहीं हुआ: '+error.message,'error');}say('आपका Duty जवाब सेव हो गया।','success');showTab('home');});
+  v.querySelectorAll('[data-checkin]').forEach(btn=>btn.onclick=async()=>{const id=btn.dataset.checkin,file=$('photo-'+id)?.files?.[0];if(!file)return say('Check-in से पहले कैम्पस पहुँचकर अपनी फोटो लें।','error');btn.disabled=true;let path='';try{const blob=await makePhotoBlob(file);if(!blob)throw new Error('फोटो तैयार नहीं हुई।');path=me.id+'/'+id+'-'+Date.now()+'.jpg';const {error:upErr}=await sb.storage.from('duty-checkin-photos').upload(path,blob,{contentType:'image/jpeg',upsert:false});if(upErr)throw new Error('फोटो अपलोड नहीं हुई: '+upErr.message);const {data,error}=await sb.rpc('faculty_duty_checkin',{p_duty_id:Number(id),p_photo_path:path});if(error){await sb.storage.from('duty-checkin-photos').remove([path]);throw new Error('Duty Check-in नहीं हुआ: '+error.message);}say(data&&data.is_late?'Late Check-in दर्ज हुआ।':'Check-in सफलतापूर्वक दर्ज हुआ।','success');showTab('home');}catch(err){btn.disabled=false;say(err.message||String(err),'error');}});
+  return;
+ }
  if(t==='home'){
   let dq=sb.from('portal_duties').select('*');if(profile.role!=='admin')dq=dq.eq('faculty_id',me.id);
   const [{data:ds,error:de},es,fs,allPays,att]=await Promise.all([
