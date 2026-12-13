@@ -174,16 +174,24 @@ function dutyCard(d,admin=false,payment=null){
  return `<div class="item"><b>${esc(d.duty_title||'Duty')}</b><br><small>तारीख: ${esc(d.duty_date||'')}</small><br><small>शिफ्ट: ${esc(d.shift_name||'पुरानी Duty')}</small><br><small>लैब: ${esc(d.lab_name||'निर्धारित नहीं')}</small><br><small>स्थान: ${esc(d.venue||'MIMT Campus')}</small><br><small>Reporting Time: ${esc((d.reporting_time||'07:30:00').toString().slice(0,5))}</small>${checkin}${photo}${action}${pay}${edit}${clear}<div class="warn">${LATE_WARNING}</div></div>`;
 }
 function dailyShiftEarnings(ds,fs=[],admin=false){
+ // Count distinct completed shift names per faculty per date, not duty rows.
+ // Multiple room/duty assignments in the same shift must not be counted twice.
  const completed=(ds||[]).filter(d=>!!d.checked_in_at);
  const groups={};
  completed.forEach(d=>{const key=String(d.faculty_id)+'|'+String(d.duty_date||'');(groups[key]??=[]).push(d);});
- const daily=Object.entries(groups).map(([key,list])=>{const [faculty_id,date]=key.split('|');const count=list.length;const amount=count===1?300:count===2?500:600;return {faculty_id,date,count,amount};});
- const mine=admin?daily:daily.filter(x=>x.faculty_id===me.id);
+ const daily=Object.entries(groups).map(([key,list])=>{
+  const [faculty_id,date]=key.split('|');
+  const shifts=[...new Set(list.map(d=>(d.shift_name||'पुरानी Duty').trim()).filter(Boolean))];
+  const count=shifts.length;
+  const amount=count===1?300:count===2?500:count>=3?600:0;
+  return {faculty_id,date,count,shifts,amount};
+ });
+ const mine=admin?daily:daily.filter(x=>String(x.faculty_id)===String(me.id));
  const total=mine.reduce((n,x)=>n+x.amount,0);
  const byMonth={};mine.forEach(x=>{const m=(x.date||'').slice(0,7)||'unknown';byMonth[m]=(byMonth[m]||0)+x.amount;});
  const monthRows=Object.keys(byMonth).sort((a,b)=>b.localeCompare(a)).map(m=>`<div class="item"><b>${m==='unknown'?'तारीख उपलब्ध नहीं':esc(new Date(m+'-01T00:00:00').toLocaleDateString('hi-IN',{month:'long',year:'numeric'}))}</b><span style="float:right" class="money">₹${byMonth[m].toFixed(2)}</span></div>`).join('');
- const details=mine.sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="item"><b>${esc(fs.find(f=>f.id===x.faculty_id)?.full_name||'आप')}</b> · ${esc(x.date||'तारीख नहीं')}<br><small>${x.count} पूरी शिफ्ट × दैनिक दर</small><span style="float:right" class="money">₹${x.amount}</span></div>`).join('');
- return `<div class="card"><h2>💵 ${admin?'पूरी हुई शिफ्ट के हिसाब से कुल कमाई':'मेरी शिफ्ट के हिसाब से कमाई'}</h2><p>गणना केवल Check-in पूरी हुई Duties पर है।</p><div class="summary"><span class="muted">कुल अर्जित रकम</span><div class="money">₹${total.toFixed(2)}</div><small>1 शिफ्ट ₹300 · 2 शिफ्ट ₹500 · 3 या अधिक शिफ्ट ₹600 (प्रति Faculty, प्रति दिन)</small></div><h3>Month-wise कमाई</h3>${monthRows||'<p>अभी कोई पूरी हुई शिफ्ट नहीं है।</p>'}<h3>दिन-वार विवरण</h3>${details||'<p>अभी कोई पूरी हुई शिफ्ट नहीं है।</p>'}</div>`;
+ const details=mine.sort((a,b)=>b.date.localeCompare(a.date)).map(x=>`<div class="item"><b>${esc(fs.find(f=>String(f.id)===String(x.faculty_id))?.full_name||'आप')}</b> · ${esc(x.date||'तारीख नहीं')}<br><small>${x.count} अलग-अलग पूरी शिफ्ट (${esc(x.shifts.join(', '))})</small><span style="float:right" class="money">₹${x.amount}</span></div>`).join('');
+ return `<div class="card"><h2>💵 ${admin?'पूरी हुई शिफ्ट के हिसाब से कुल कमाई':'मेरी शिफ्ट के हिसाब से कमाई'}</h2><p>एक ही शिफ्ट में कई Duty/Room हों तो उन्हें एक ही शिफ्ट गिना जाएगा। गणना Check-in पूरी होने पर होगी।</p><div class="summary"><span class="muted">कुल अर्जित रकम</span><div class="money">₹${total.toFixed(2)}</div><small>1 अलग शिफ्ट = ₹300 · 2 अलग शिफ्ट = ₹500 कुल · 3 या अधिक अलग शिफ्ट = ₹600 कुल (प्रति Faculty, प्रति दिन)</small></div><h3>Month-wise कमाई</h3>${monthRows||'<p>अभी कोई पूरी हुई शिफ्ट नहीं है।</p>'}<h3>दिन-वार विवरण</h3>${details||'<p>अभी कोई पूरी हुई शिफ्ट नहीं है।</p>'}</div>`;
 }
 
 function paymentSummary(ds,fs=[],admin=false,pays=[]){
