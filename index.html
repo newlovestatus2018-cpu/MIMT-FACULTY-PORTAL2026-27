@@ -97,6 +97,8 @@ nav#tabs button:not(.secondary){background:linear-gradient(100deg,#416df0,#3155c
    <div><label>Shift</label><select id="editDutyShift"><option value="Shift 1">Shift 1</option><option value="Shift 2">Shift 2</option><option value="Shift 3">Shift 3</option><option value="Shift 4">Shift 4</option></select></div>
    <div><label>Room</label><input id="editDutyLab" placeholder="जैसे Room 101"></div>
    <div><label>Reporting Time</label><input id="editDutyTime" type="time"></div>
+   <div><label>Check-in शुरू होने का समय</label><input id="editCheckinStart" type="time" required></div>
+   <div><label>Check-in बंद होने का समय</label><input id="editCheckinEnd" type="time" required></div>
   </div>
   <p class="muted">बदलाव Supabase में सेव होंगे। Check-in फोटो और समय सुरक्षित रहेंगे।</p>
   <div class="modal-actions"><button type="button" class="secondary" id="cancelDutyEdit">Cancel</button><button type="button" id="saveDutyEdit">Changes Save करें</button></div>
@@ -250,14 +252,15 @@ try{
   const [{data:ds,error:dsErr},fs]=await Promise.all([dutyQuery,profile.role==='admin'?rows('portal_profiles','full_name'):Promise.resolve([])]);
   if(dsErr)throw dsErr;
   const displayDuties=ds||[];
-  v.innerHTML=(profile.role==='admin'?`<div class="card"><h2>नई Duty Assign करें</h2><label>Faculty</label><select id="dFaculty">${fs.filter(x=>x.role==='faculty').map(x=>`<option value="${esc(x.id)}">${esc(x.full_name)} (${esc(x.login_id)})</option>`).join('')}</select><label>Duty</label><input id="dTitle" placeholder="जैसे Exam Duty"><div class="row"><div><label>तारीख</label><input id="dDate" type="date"></div><div><label>Shift</label><select id="dShift"><option value="Shift 1">Shift 1</option><option value="Shift 2">Shift 2</option><option value="Shift 3">Shift 3</option><option value="Shift 4">Shift 4</option></select></div><div><label>Room</label><input id="dRoom" placeholder="जैसे Room 101"></div></div><div class="row"><div><label>Reporting Time</label><input id="dTime" type="time" value="07:30"></div></div><button id="saveDuty">Duty Assign करें</button><p class="muted">डिफ़ॉल्ट Reporting Time 07:30 AM है।</p></div>`:'')+`<div class="card"><h2>${profile.role==='admin'?'सभी Duties':'मेरी Duties / Notifications'}</h2>${displayDuties.map(d=>dutyCard(d,profile.role==='admin')).join('')||'अभी कोई Duty नहीं है।'}</div>`;
+  v.innerHTML=(profile.role==='admin'?`<div class="card"><h2>नई Duty Assign करें</h2><label>Faculty</label><select id="dFaculty">${fs.filter(x=>x.role==='faculty').map(x=>`<option value="${esc(x.id)}">${esc(x.full_name)} (${esc(x.login_id)})</option>`).join('')}</select><label>Duty</label><input id="dTitle" placeholder="जैसे Exam Duty"><div class="row"><div><label>तारीख</label><input id="dDate" type="date"></div><div><label>Shift</label><select id="dShift"><option value="Shift 1">Shift 1</option><option value="Shift 2">Shift 2</option><option value="Shift 3">Shift 3</option><option value="Shift 4">Shift 4</option></select></div><div><label>Room</label><input id="dRoom" placeholder="जैसे Room 101"></div></div><div class="row"><div><label>Reporting Time</label><input id="dTime" type="time" value="07:30"></div><div><label>Check-in शुरू होने का समय</label><input id="dCheckinStart" type="time" value="07:00" required></div><div><label>Check-in बंद होने का समय</label><input id="dCheckinEnd" type="time" value="09:00" required></div></div><button id="saveDuty">Duty Assign करें</button><p class="muted">हर Duty के लिए Check-in की शुरुआत और समाप्ति का समय अलग सेट करें।</p></div>`:'')+`<div class="card"><h2>${profile.role==='admin'?'सभी Duties':'मेरी Duties / Notifications'}</h2>${displayDuties.map(d=>dutyCard(d,profile.role==='admin')).join('')||'अभी कोई Duty नहीं है।'}</div>`;
   if($('saveDuty'))$('saveDuty').onclick=async()=>{
-   const facultyId=$('dFaculty').value,title=$('dTitle').value.trim(),date=$('dDate').value,shift=$('dShift').value,room=$('dRoom').value.trim(),time=$('dTime').value||'07:30';
-   if(!facultyId||!title||!date||!room)return say('Faculty, Duty, तारीख और Room भरें।','error');
+   const facultyId=$('dFaculty').value,title=$('dTitle').value.trim(),date=$('dDate').value,shift=$('dShift').value,room=$('dRoom').value.trim(),time=$('dTime').value||'07:30',checkinStart=$('dCheckinStart').value,checkinEnd=$('dCheckinEnd').value;
+   if(!facultyId||!title||!date||!room||!checkinStart||!checkinEnd)return say('Faculty, Duty, तारीख, Room और Check-in का Start/End Time भरें।','error');
+   if(checkinStart>=checkinEnd)return say('Check-in का End Time, Start Time के बाद होना चाहिए।','error');
    $('saveDuty').disabled=true;
    const {data:lateRows,error:lateErr}=await sb.from('portal_duties').select('id,duty_date,is_late').eq('faculty_id',facultyId).eq('is_late',true).limit(1);
    if(lateErr){$('saveDuty').disabled=false;return say('Late रिकॉर्ड जाँच नहीं सका: '+lateErr.message,'error');}
-   const {error}=await sb.from('portal_duties').insert({faculty_id:facultyId,duty_title:title,duty_date:date,shift_name:shift,lab_name:room,venue:room,reporting_time:time});
+   const {error}=await sb.from('portal_duties').insert({faculty_id:facultyId,duty_title:title,duty_date:date,shift_name:shift,lab_name:room,venue:room,reporting_time:time,checkin_start_time:checkinStart,checkin_end_time:checkinEnd});
    $('saveDuty').disabled=false;
    if(error)say('Duty सेव नहीं हुई: '+error.message,'error');else{say(lateRows&&lateRows.length?'Duty Assign हो गई। चेतावनी: इस Faculty का पिछला Check-in Late था। Faculty को Warning दिखाई जाएगी।':'Duty Assign हो गई। Faculty के पोर्टल में Notification दिखाई देगा।','success');showTab('duty');}
   };
@@ -268,6 +271,10 @@ try{
    // Duty check-in is allowed only on the assigned duty date (India local date).
    const today=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Kolkata',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
    if(String(duty.duty_date||'').slice(0,10)!==today)return say('इस Duty का Check-in केवल निर्धारित तारीख '+duty.duty_date+' को ही हो सकता है। एक दिन पहले या बाद में Check-in नहीं होगा।','error');
+   const nowTime=new Intl.DateTimeFormat('en-GB',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date());
+   const startTime=String(duty.checkin_start_time||'').slice(0,5),endTime=String(duty.checkin_end_time||'').slice(0,5);
+   if(!startTime||!endTime)return say('इस Duty का Check-in समय Admin ने सेट नहीं किया है। Admin से संपर्क करें।','error');
+   if(nowTime<startTime||nowTime>endTime)return say('Check-in केवल '+startTime+' से '+endTime+' के बीच हो सकता है। अभी समय '+nowTime+' है।','error');
    btn.disabled=true;
    try{
     const {data,error}=await sb.rpc('faculty_duty_checkin',{p_duty_id:Number(id),p_photo_path:null});
@@ -295,6 +302,8 @@ try{
     $('editDutyShift').value=d.shift_name||'';
     $('editDutyLab').value=d.lab_name||d.venue||'';
     $('editDutyTime').value=(d.reporting_time||'07:30:00').toString().slice(0,5);
+    $('editCheckinStart').value=(d.checkin_start_time||'').toString().slice(0,5);
+    $('editCheckinEnd').value=(d.checkin_end_time||'').toString().slice(0,5);
     $('dutyEditModal').classList.add('open');
    });
    v.querySelectorAll('[data-remove-duty]').forEach(btn=>btn.onclick=async()=>{
@@ -397,8 +406,9 @@ $('dutyEditModal').addEventListener('click',e=>{if(e.target===$('dutyEditModal')
 $('saveDutyEdit').onclick=async()=>{
  if(profile?.role!=='admin')return say('केवल Admin Duty एडिट कर सकता है।','error');
  const id=$('editDutyId').value;
- const payload={faculty_id:$('editDutyFaculty').value,duty_title:$('editDutyTitle').value.trim(),duty_date:$('editDutyDate').value,shift_name:$('editDutyShift').value,lab_name:$('editDutyLab').value.trim(),reporting_time:$('editDutyTime').value,venue:$('editDutyLab').value.trim()};
- if(!payload.faculty_id||!payload.duty_title||!payload.duty_date)return say('Faculty, Duty Title और Date भरें।','error');
+ const payload={faculty_id:$('editDutyFaculty').value,duty_title:$('editDutyTitle').value.trim(),duty_date:$('editDutyDate').value,shift_name:$('editDutyShift').value,lab_name:$('editDutyLab').value.trim(),reporting_time:$('editDutyTime').value,checkin_start_time:$('editCheckinStart').value,checkin_end_time:$('editCheckinEnd').value,venue:$('editDutyLab').value.trim()};
+ if(!payload.faculty_id||!payload.duty_title||!payload.duty_date||!payload.checkin_start_time||!payload.checkin_end_time)return say('Faculty, Duty Title, Date और Check-in Start/End Time भरें।','error');
+ if(payload.checkin_start_time>=payload.checkin_end_time)return say('Check-in का End Time, Start Time के बाद होना चाहिए।','error');
  $('saveDutyEdit').disabled=true;
  const {error}=await sb.from('portal_duties').update(payload).eq('id',id);
  $('saveDutyEdit').disabled=false;
