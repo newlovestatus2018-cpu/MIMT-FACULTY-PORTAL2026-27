@@ -16,7 +16,7 @@ button.secondary{background:#e9eef7;color:var(--navy)}button.danger{background:#
 small,.muted{color:var(--muted)}.hidden{display:none!important}.msg{padding:10px;border-radius:9px;background:#eff6ff;margin:10px 0}.error{background:#fff1f0;color:var(--red)}.success{background:#ecfdf3;color:var(--green)}
 nav{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:12px}nav button{margin:0}.item{padding:12px 0;border-top:1px solid var(--line)}.item:first-child{border-top:0}
 .warn{background:#fff7e6;border:1px solid #f3d18a;color:#7a4b00;padding:10px;border-radius:9px;margin-top:10px;font-size:13px}
-.money{font-size:20px;font-weight:800;color:var(--green)}.summary{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}.pill{display:inline-block;padding:3px 8px;border-radius:20px;background:#e9eef7;font-size:12px;font-weight:700}.late{background:#fff1f0;color:var(--red)}.ontime{background:#ecfdf3;color:var(--green)}
+.duty-faculty{display:block;margin:8px 0 10px;padding:10px 12px;border:1px solid #cfe2ff;border-radius:10px;background:#f1f6ff;color:#173d82;font-weight:750}.duty-faculty small{display:block;font-weight:500;margin-top:2px;color:#526783}.duty-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:12px 0}.duty-count{font-size:13px;color:var(--muted);margin:6px 0 12px}.money{font-size:20px;font-weight:800;color:var(--green)}.summary{background:#f8fafc;border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0}.pill{display:inline-block;padding:3px 8px;border-radius:20px;background:#e9eef7;font-size:12px;font-weight:700}.late{background:#fff1f0;color:var(--red)}.ontime{background:#ecfdf3;color:var(--green)}
 .app-download{display:flex;align-items:center;justify-content:center;gap:10px;width:100%;margin:0;padding:14px 16px;background:#067647;color:#fff;text-decoration:none;border-radius:11px;font-weight:800;text-align:center}
 .app-download:active{opacity:.85}.download-note{text-align:center;font-size:12px;color:var(--muted);margin:8px 0 0}
 footer{text-align:center;color:var(--muted);font-size:12px;padding:20px}
@@ -36,7 +36,7 @@ nav#tabs button:not(.secondary){background:linear-gradient(100deg,#416df0,#3155c
 .modal-backdrop.open{display:flex}.modal-panel{width:min(720px,100%);max-height:90vh;overflow:auto;background:white;border-radius:22px;padding:22px;box-shadow:0 24px 80px #07142f66}
 .modal-head{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #dbe4f1;padding-bottom:12px;margin-bottom:12px}
 .modal-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
-@media(max-width:700px){#app{display:block}nav#tabs{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;margin-bottom:14px}nav#tabs button{text-align:center;padding:11px 6px;font-size:13px}.modal-grid{grid-template-columns:1fr}.modal-panel{padding:17px}main{margin:12px auto;padding:0 10px}}
+@media(max-width:700px){.duty-filters{grid-template-columns:1fr}#app{display:block}nav#tabs{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;margin-bottom:14px}nav#tabs button{text-align:center;padding:11px 6px;font-size:13px}.modal-grid{grid-template-columns:1fr}.modal-panel{padding:17px}main{margin:12px auto;padding:0 10px}}
 
 </style>
 </head>
@@ -200,7 +200,7 @@ function renderTabs(){
 }
 async function rows(table,order='created_at'){let q=sb.from(table).select('*').order(order,{ascending:false});let {data,error}=await q;if(error)throw error;return data||[]}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function dutyCard(d,admin=false,payment=null){
+function dutyCard(d,admin=false,payment=null,faculty=null){
  const checkin=d.checked_in_at?`<p><span class="pill ${d.is_late?'late':'ontime'}">${d.is_late?'Late Check-in':'समय पर Check-in'}</span> <small>${esc(d.checked_in_at)}</small></p>`:'';
  const action=!admin&&!d.checked_in_at?`<button data-checkin="${esc(d.id)}">Duty Check-in करें</button>`:'';
  const photo='';
@@ -208,7 +208,8 @@ function dutyCard(d,admin=false,payment=null){
  const edit=admin?`<button data-edit-duty="${esc(d.id)}">✏️ Edit Duty</button>`:'';
  const remove=admin?`<button class="danger" data-remove-duty="${esc(d.id)}">🗑️ Remove Duty</button>`:'';
  const clear=admin&&d.checked_in_at?`<button class="secondary" data-clear-checkin="${esc(d.id)}">केवल Check-in History हटाएँ</button>`:'';
- return `<div class="item"><b>${esc(d.duty_title||'Duty')}</b><br><small>तारीख: ${esc(d.duty_date||'')}</small><br><small>शिफ्ट: ${esc(d.shift_name||'पुरानी Duty')}</small><br><small>Room: ${esc(d.lab_name||d.venue||'निर्धारित नहीं')}</small><br><small>Reporting Time: ${esc((d.reporting_time||'07:30:00').toString().slice(0,5))}</small>${checkin}${photo}${action}${pay}${edit}${remove}${clear}<div class="warn">${LATE_WARNING}</div></div>`;
+ const facultyInfo=admin?`<div class="duty-faculty">👤 ${esc(faculty?.full_name||'Faculty नहीं मिली / Assign नहीं है')}<small>Login ID: ${esc(faculty?.login_id||'—')} · ${faculty?'Duty Assigned':'Assignment जाँचें'}</small></div>`:'';
+ return `<div class="item"><b>${esc(d.duty_title||'Duty')}</b>${facultyInfo}<small>तारीख: ${esc(d.duty_date||'')}</small><br><small>शिफ्ट: ${esc(d.shift_name||'पुरानी Duty')}</small><br><small>Room: ${esc(d.lab_name||d.venue||'निर्धारित नहीं')}</small><br><small>Reporting Time: ${esc((d.reporting_time||'07:30:00').toString().slice(0,5))}</small>${checkin}${photo}${action}${pay}${edit}${remove}${clear}<div class="warn">${LATE_WARNING}</div></div>`;
 }
 function normalizedShiftName(value){return String(value||'').trim().replace(/\s+/g,' ').toLowerCase();}
 // Payment is determined by the selected shift number, not by the count of shifts.
@@ -283,7 +284,24 @@ try{
   const [{data:ds,error:dsErr},fs]=await Promise.all([dutyQuery,profile.role==='admin'?rows('portal_profiles','full_name'):Promise.resolve([])]);
   if(dsErr)throw dsErr;
   const displayDuties=ds||[];
-  v.innerHTML=(profile.role==='admin'?`<div class="card"><h2>नई Duty Assign करें</h2><label>Faculty</label><select id="dFaculty">${fs.filter(x=>x.role==='faculty').map(x=>`<option value="${esc(x.id)}">${esc(x.full_name)} (${esc(x.login_id)})</option>`).join('')}</select><label>Duty</label><input id="dTitle" placeholder="जैसे Exam Duty"><div class="row"><div><label>तारीख</label><input id="dDate" type="date"></div><div><label>Shift</label><select id="dShift"><option value="Shift 1">Shift 1</option><option value="Shift 2">Shift 2</option><option value="Shift 3">Shift 3</option><option value="Shift 4">Shift 4</option></select></div><div><label>Room</label><input id="dRoom" placeholder="जैसे Room 101"></div></div><div class="row"><div><label>Reporting Time</label><input id="dTime" type="time" value="07:30"></div><div><label>Check-in शुरू होने का समय</label><input id="dCheckinStart" type="time" value="07:00" required></div><div><label>Check-in बंद होने का समय</label><input id="dCheckinEnd" type="time" value="09:00" required></div></div><button id="saveDuty">Duty Assign करें</button><p class="muted">हर Duty के लिए Check-in की शुरुआत और समाप्ति का समय अलग सेट करें।</p></div>`:'')+`<div class="card"><h2>${profile.role==='admin'?'सभी Duties':'मेरी Duties / Notifications'}</h2>${displayDuties.map(d=>dutyCard(d,profile.role==='admin')).join('')||'अभी कोई Duty नहीं है।'}</div>`;
+  const facultyById=new Map((fs||[]).map(f=>[String(f.id),f]));
+  v.innerHTML=(profile.role==='admin'?`<div class="card"><h2>नई Duty Assign करें</h2><label>Faculty</label><select id="dFaculty">${fs.filter(x=>x.role==='faculty').map(x=>`<option value="${esc(x.id)}">${esc(x.full_name)} (${esc(x.login_id)})</option>`).join('')}</select><label>Duty</label><input id="dTitle" placeholder="जैसे Exam Duty"><div class="row"><div><label>तारीख</label><input id="dDate" type="date"></div><div><label>Shift</label><select id="dShift"><option value="Shift 1">Shift 1</option><option value="Shift 2">Shift 2</option><option value="Shift 3">Shift 3</option><option value="Shift 4">Shift 4</option></select></div><div><label>Room</label><input id="dRoom" placeholder="जैसे Room 101"></div></div><div class="row"><div><label>Reporting Time</label><input id="dTime" type="time" value="07:30"></div><div><label>Check-in शुरू होने का समय</label><input id="dCheckinStart" type="time" value="07:00" required></div><div><label>Check-in बंद होने का समय</label><input id="dCheckinEnd" type="time" value="09:00" required></div></div><button id="saveDuty">Duty Assign करें</button><p class="muted">हर Duty के लिए Check-in की शुरुआत और समाप्ति का समय अलग सेट करें।</p></div>`:'')+`<div class="card"><h2>${profile.role==='admin'?'सभी Duties':'मेरी Duties / Notifications'}</h2>${profile.role==='admin'?`<div class="duty-filters"><div><label>Faculty के नाम से Filter</label><select id="dutyFacultyFilter"><option value="">सभी Faculty</option>${fs.filter(x=>x.role==='faculty').map(x=>`<option value="${esc(x.id)}">${esc(x.full_name)} (${esc(x.login_id)})</option>`).join('')}</select></div><div><label>Duty Search</label><input id="dutySearch" placeholder="नाम, Login ID, Room, Shift खोजें"></div></div><div class="duty-count" id="dutyCount"></div>`:''}<div id="dutyList">${displayDuties.map(d=>dutyCard(d,profile.role==='admin',null,facultyById.get(String(d.faculty_id)))).join('')||'अभी कोई Duty नहीं है।'}</div></div>`;
+  if(profile.role==='admin'){
+   const renderDutyList=()=>{
+    const facultyId=$('dutyFacultyFilter').value,term=$('dutySearch').value.trim().toLowerCase();
+    let visible=0;
+    $('dutyList').querySelectorAll('.item').forEach((card,i)=>{
+     const d=displayDuties[i],f=facultyById.get(String(d?.faculty_id));
+     const matchesFaculty=!facultyId||String(d?.faculty_id)===facultyId;
+     const haystack=[f?.full_name,f?.login_id,d?.duty_title,d?.lab_name,d?.venue,d?.shift_name,d?.duty_date].join(' ').toLowerCase();
+     const show=matchesFaculty&&(!term||haystack.includes(term));
+     card.style.display=show?'':'none';if(show)visible++;
+    });
+    $('dutyCount').textContent=`कुल ${displayDuties.length} Duties · फ़िल्टर में ${visible} दिखाई जा रही हैं`;
+   };
+   $('dutyFacultyFilter').onchange=renderDutyList;$('dutySearch').oninput=renderDutyList;
+   renderDutyList();
+  }
   if($('saveDuty'))$('saveDuty').onclick=async()=>{
    const facultyId=$('dFaculty').value,title=$('dTitle').value.trim(),date=$('dDate').value,shift=$('dShift').value,room=$('dRoom').value.trim(),time=$('dTime').value||'07:30',checkinStart=$('dCheckinStart').value,checkinEnd=$('dCheckinEnd').value;
    if(!facultyId||!title||!date||!room||!checkinStart||!checkinEnd)return say('Faculty, Duty, तारीख, Room और Check-in का Start/End Time भरें।','error');
