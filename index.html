@@ -268,12 +268,24 @@ try{
  }
  if(t==='home'){
   let dq=sb.from('portal_duties').select('*');if(profile.role!=='admin')dq=dq.eq('faculty_id',me.id);
-  const [{data:ds,error:de},allExams]=await Promise.all([dq,rows('portal_exams','exam_date')]);if(de)throw de;
+  const [{data:ds,error:de},allExams,{data:center,error:centerError}]=await Promise.all([dq,rows('portal_exams','exam_date'),sb.from('portal_center_settings').select('*').eq('id',1).maybeSingle()]);if(de)throw de;if(centerError)throw centerError;
   let es=allExams;
   if(profile.role!=='admin'){
    const assignedDates=new Set((ds||[]).map(d=>String(d.duty_date||'')).filter(Boolean));
    es=allExams.filter(e=>assignedDates.has(String(e.exam_date||'')));
   }
+  const centerName=center?.center_name||'';const centerLink=center?.location_url||'';
+  const safeCenterLink=/^https:\/\/(www\.)?(google\.com\/maps|maps\.app\.goo\.gl)\//i.test(centerLink)?centerLink:'';
+  v.innerHTML=`<div class="card"><h2>🏢 परीक्षा केंद्र की जानकारी</h2><p><b>Center Name:</b> ${esc(centerName||'Admin ने अभी Center Name सेट नहीं किया है।')}</p><p><b>Center Location:</b> ${safeCenterLink?`<a href="${esc(safeCenterLink)}" target="_blank" rel="noopener noreferrer">📍 Google Maps में लोकेशन खोलें</a>`:'लोकेशन लिंक उपलब्ध नहीं है।'}</p></div>`+(profile.role==='admin'?`<div class="card"><h2>⚙️ Center Details सेट करें</h2><label>Center Name</label><input id="centerNameInput" maxlength="200" value="${esc(centerName)}" placeholder="परीक्षा केंद्र का नाम"><label>Google Maps Location Link</label><input id="centerLocationInput" type="url" value="${esc(centerLink)}" placeholder="https://maps.google.com/..."><button id="saveCenterDetails">Center Details Save करें</button><p class="muted">Google Maps में केंद्र खोलें → Share → Copy link करके यहाँ पेस्ट करें।</p></div>`:'');
+  if($('saveCenterDetails'))$('saveCenterDetails').onclick=async()=>{
+   const center_name=$('centerNameInput').value.trim(),location_url=$('centerLocationInput').value.trim();
+   if(!center_name)return say('Center Name भरें।','error');
+   if(location_url&&!/^https:\/\/(www\.)?(google\.com\/maps|maps\.app\.goo\.gl)\//i.test(location_url))return say('कृपया Google Maps का सही HTTPS लिंक डालें।','error');
+   const btn=$('saveCenterDetails');btn.disabled=true;
+   const {error}=await sb.from('portal_center_settings').upsert({id:1,center_name,location_url,updated_by:me.id,updated_at:new Date().toISOString()},{onConflict:'id'});
+   btn.disabled=false;if(error)return say('Center Details सेव नहीं हुई: '+error.message,'error');
+   say('Center Name और Location Link सेव हो गए।','success');showTab('home');
+  };
   if($('saveFacultyName'))$('saveFacultyName').onclick=async()=>{const name=$('editFacultyName').value.trim();if(!name)return say('कृपया अपना नाम लिखें।','error');$('saveFacultyName').disabled=true;const {error}=await sb.from('portal_profiles').update({full_name:name}).eq('id',me.id);if(error){$('saveFacultyName').disabled=false;return say('नाम सेव नहीं हुआ: '+error.message,'error');}const {error:authError}=await sb.auth.updateUser({data:{full_name:name}});profile.full_name=name;$('welcome').textContent='नमस्ते, '+name;$('saveFacultyName').disabled=false;say(authError?'नाम Portal में सेव हो गया; Auth प्रोफाइल अपडेट नहीं हुई: '+authError.message:'आपका नाम सफलतापूर्वक बदल गया।','success');};
  }
  if(t==='faculty'){
