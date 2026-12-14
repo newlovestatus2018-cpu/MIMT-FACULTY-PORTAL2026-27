@@ -116,6 +116,21 @@ nav#tabs button:not(.secondary){background:linear-gradient(100deg,#416df0,#3155c
  </div>
 </div>
 
+<div id="facultyEditModal" class="modal-backdrop" role="dialog" aria-modal="true">
+ <div class="modal-panel">
+  <div class="modal-head"><h2>✏️ Faculty Details एडिट करें</h2><button type="button" class="secondary" id="closeFacultyModal">✕</button></div>
+  <input type="hidden" id="editFacultyId">
+  <div class="modal-grid">
+   <div><label>पूरा नाम</label><input id="editFacultyName" maxlength="100"></div>
+   <div><label>मोबाइल नंबर / Login ID</label><input id="editFacultyPhone" inputmode="numeric" maxlength="10"></div>
+   <div><label>Role</label><select id="editFacultyRole"><option value="faculty">Faculty</option><option value="admin">Admin</option></select></div>
+   <div><label>Registered Email ID (Password Reset के लिए)</label><input id="editFacultyEmail" type="email" placeholder="Faculty की registered Email ID"></div>
+  </div>
+  <p class="muted">नाम, मोबाइल/Login ID और Role Portal Profile में अपडेट होंगे। Email में बदलाव के लिए सुरक्षित Auth Admin प्रक्रिया जरूरी है।</p>
+  <div class="modal-actions"><button type="button" class="secondary" id="cancelFacultyEdit">Cancel</button><button type="button" id="saveFacultyEdit">Details Save करें</button><button type="button" id="sendFacultyReset">Password Reset Link भेजें</button></div>
+ </div>
+</div>
+
 <footer>MIMT Faculty Portal · सुरक्षित लॉगिन के लिए अपना Password किसी से साझा न करें।</footer>
 <script>
 const SUPABASE_URL='https://gphopssqakubswmtwnjw.supabase.co';
@@ -244,7 +259,13 @@ try{
   if(dutyCountError)throw dutyCountError;
   const dutyCounts={};
   (dutyRows||[]).forEach(d=>{const id=String(d.faculty_id);dutyCounts[id]=(dutyCounts[id]||0)+1;});
-  v.innerHTML='<div class="card"><h2>Faculty List</h2>'+fs.filter(x=>x.role==='faculty').map(x=>`<div class="item"><b>${esc(x.full_name)}</b> <span class="pill">कुल Duty: ${dutyCounts[String(x.id)]||0}</span><br><small>Login ID: ${esc(x.login_id)}</small></div>`).join('')+'</div>';
+  v.innerHTML='<div class="card"><h2>Faculty List</h2><p class="muted">Faculty की Profile Details एडिट करें और registered Email पर Password Reset Link भेजें।</p>'+fs.filter(x=>x.role==='faculty').map(x=>`<div class="item"><b>${esc(x.full_name)}</b> <span class="pill">कुल Duty: ${dutyCounts[String(x.id)]||0}</span><br><small>Login ID: ${esc(x.login_id)}</small><br><button data-edit-faculty="${esc(x.id)}">✏️ Edit Details / Password Reset</button></div>`).join('')+'</div>';
+   v.querySelectorAll('[data-edit-faculty]').forEach(btn=>btn.onclick=()=>{
+    const f=fs.find(x=>String(x.id)===String(btn.dataset.editFaculty));
+    if(!f)return say('Faculty रिकॉर्ड नहीं मिला।','error');
+    $('editFacultyId').value=f.id;$('editFacultyName').value=f.full_name||'';$('editFacultyPhone').value=f.login_id||'';$('editFacultyRole').value=f.role||'faculty';$('editFacultyEmail').value='';
+    $('facultyEditModal').classList.add('open');
+   });
  }
  if(t==='duty'){
   let dutyQuery=sb.from('portal_duties').select('*').order('duty_date',{ascending:false});
@@ -386,6 +407,29 @@ try{
  }
 }catch(e){v.innerHTML=`<div class="card msg error">डेटा लोड नहीं हुआ: ${esc(e.message||e)}</div>`;}
 }
+
+$('closeFacultyModal').onclick=$('cancelFacultyEdit').onclick=()=>$('facultyEditModal').classList.remove('open');
+$('facultyEditModal').addEventListener('click',e=>{if(e.target===$('facultyEditModal'))$('facultyEditModal').classList.remove('open');});
+$('saveFacultyEdit').onclick=async()=>{
+ if(profile?.role!=='admin')return say('केवल Admin Faculty Details एडिट कर सकता है।','error');
+ const id=$('editFacultyId').value,name=$('editFacultyName').value.trim(),phone=$('editFacultyPhone').value.trim(),role=$('editFacultyRole').value;
+ if(!id||!name||!validPhone(phone)||!['faculty','admin'].includes(role))return say('नाम, सही 10 अंकों का मोबाइल नंबर और Role भरें।','error');
+ $('saveFacultyEdit').disabled=true;
+ const {error}=await sb.from('portal_profiles').update({full_name:name,login_id:phone,role}).eq('id',id);
+ $('saveFacultyEdit').disabled=false;
+ if(error)return say('Faculty Details अपडेट नहीं हुईं: '+error.message+'। Supabase में Admin profile update permission जाँचें।','error');
+ $('facultyEditModal').classList.remove('open');say('Faculty Details सफलतापूर्वक अपडेट हो गईं।','success');await showTab('faculty');
+};
+$('sendFacultyReset').onclick=async()=>{
+ if(profile?.role!=='admin')return say('केवल Admin Password Reset Link भेज सकता है।','error');
+ const email=$('editFacultyEmail').value.trim().toLowerCase();
+ if(!validEmail(email))return say('Faculty की registered Email ID सही भरें।','error');
+ $('sendFacultyReset').disabled=true;
+ const {error}=await sb.auth.resetPasswordForEmail(email,{redirectTo:'https://newlovestatus2018-cpu.github.io/MIMT-FACULTY-PORTAL2026-27/reset.html'});
+ $('sendFacultyReset').disabled=false;
+ if(error)return say('Password Reset Link नहीं भेजा गया: '+error.message,'error');
+ say('इस Faculty की Email ID पर Password Reset Link भेज दिया गया है। Faculty लिंक खोलकर नया Password सेट कर सकती है।','success');
+};
 
 $('closePaymentModal').onclick=$('cancelPaymentEdit').onclick=()=>$('paymentEditModal').classList.remove('open');
 $('paymentEditModal').addEventListener('click',e=>{if(e.target===$('paymentEditModal'))$('paymentEditModal').classList.remove('open');});
