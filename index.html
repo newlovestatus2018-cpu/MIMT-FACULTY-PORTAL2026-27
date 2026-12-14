@@ -352,8 +352,23 @@ try{
   $('checkOut').onclick=async()=>{const a=mine.find(x=>!x.check_out);if(!a)return say('खुला Check In रिकॉर्ड नहीं मिला।','error');const {error}=await sb.from('portal_attendance').update({check_out:new Date().toISOString()}).eq('id',a.id);if(error)say(error.message,'error');else showTab('attendance');};
  }
  if(t==='requests'){
-  const rs=await rows('portal_requests');v.innerHTML=`<div class="card"><h2>${profile.role==='admin'?'Faculty Requests':'Request भेजें'}</h2>${profile.role==='faculty'?`<label>Request Type</label><select id="rType"><option>Leave</option><option>Duty Change</option><option>Problem</option></select><label>विवरण</label><textarea id="rMsg"></textarea><button id="sendReq">भेजें</button>`:''}${rs.map(r=>`<div class="item"><b>${esc(r.request_type)}</b> · ${esc(r.status)}<br>${esc(r.message)}</div>`).join('')||'कोई Request नहीं है।'}</div>`;
-  if($('sendReq'))$('sendReq').onclick=async()=>{const {error}=await sb.from('portal_requests').insert({faculty_id:me.id,request_type:$('rType').value,message:$('rMsg').value});if(error)say(error.message,'error');else{say('Request भेज दी गई।','success');showTab('requests');}};
+  const rs=await rows('portal_requests');
+  v.innerHTML=`<div class="card"><h2>${profile.role==='admin'?'Faculty Requests':'Request भेजें'}</h2>${profile.role==='faculty'?`<label>Request Type</label><select id="rType"><option>Leave</option><option>Duty Change</option><option>Problem</option></select><label>विवरण</label><textarea id="rMsg" placeholder="अपनी Request लिखें"></textarea><button id="sendReq">Request भेजें</button>`:''}${rs.map(r=>`<div class="item"><b>${esc(r.request_type)}</b> · ${esc(r.status||'Pending')}<br>${esc(r.message)}${profile.role==='admin'?`<label>Faculty को जवाब</label><textarea id="reply-${esc(r.id)}" placeholder="इस Request का जवाब लिखें">${esc(r.admin_reply||'')}</textarea><button data-save-reply="${esc(r.id)}">जवाब भेजें</button>`:(r.admin_reply?`<div class="summary"><b>Admin का जवाब</b><br>${esc(r.admin_reply)}</div>`:'<p class="muted">Admin का जवाब अभी नहीं आया है।</p>')}</div>`).join('')||'कोई Request नहीं है।'}</div>`;
+  if($('sendReq'))$('sendReq').onclick=async()=>{
+   const message=$('rMsg').value.trim();if(!message)return say('Request का विवरण लिखें।','error');
+   $('sendReq').disabled=true;
+   const {error}=await sb.from('portal_requests').insert({faculty_id:me.id,request_type:$('rType').value,message});
+   if(error){$('sendReq').disabled=false;say('Request नहीं भेजी गई: '+error.message,'error');}
+   else{say('Request भेज दी गई।','success');showTab('requests');}
+  };
+  if(profile.role==='admin')v.querySelectorAll('[data-save-reply]').forEach(btn=>btn.onclick=async()=>{
+   const id=btn.dataset.saveReply,reply=$('reply-'+id).value.trim();
+   if(!reply)return say('पहले जवाब लिखें।','error');
+   btn.disabled=true;
+   const {error}=await sb.from('portal_requests').update({admin_reply:reply}).eq('id',id);
+   if(error){btn.disabled=false;return say('जवाब सेव नहीं हुआ: '+error.message,'error');}
+   say('Faculty को जवाब भेज दिया गया।','success');showTab('requests');
+  });
  }
 }catch(e){v.innerHTML=`<div class="card msg error">डेटा लोड नहीं हुआ: ${esc(e.message||e)}</div>`;}
 }
