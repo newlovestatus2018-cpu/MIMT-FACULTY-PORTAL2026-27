@@ -38,9 +38,17 @@ nav#tabs button:not(.secondary){background:linear-gradient(100deg,#416df0,#3155c
 .modal-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px}.modal-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
 @media(max-width:700px){.duty-filters{grid-template-columns:1fr}#app{display:block}nav#tabs{position:static;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));min-width:0;margin-bottom:14px}nav#tabs button{text-align:center;padding:11px 6px;font-size:13px}.modal-grid{grid-template-columns:1fr}.modal-panel{padding:17px}main{margin:12px auto;padding:0 10px}}
 
+
+/* Admin-managed rotating background */
+#portalBg{position:fixed;inset:0;z-index:0;background:#eef3fb center/cover no-repeat;transition:background-image .8s ease}
+#portalBg:after{content:"";position:absolute;inset:0;background:rgba(242,246,253,.82);backdrop-filter:blur(1px)}
+body{background:transparent!important}
+#app,header,main,footer{position:relative;z-index:1}
+.bg-thumb{width:100%;max-height:150px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
 </style>
 </head>
 <body>
+<div id="portalBg" aria-hidden="true"></div>
 <header><h1>🏫 MIMT Faculty Portal</h1><p>Modi Education Complex · Dadabari, Kota</p></header>
 <main>
 <div id="notice" class="msg">साझा पोर्टल लॉगिन और रजिस्ट्रेशन।</div>
@@ -191,10 +199,10 @@ async function loadProfile(user){
  if(error||!data){say('लॉगिन हुआ, लेकिन Portal Profile नहीं मिली। Admin से सेटअप जाँचें।','error');await sb.auth.signOut();return;}
  me=user;profile=data;$('auth').classList.add('hidden');$('app').classList.remove('hidden');
  $('welcome').textContent='नमस्ते, '+data.full_name;$('roleText').textContent=data.role==='admin'?'Admin':'Faculty';
- renderTabs();await showTab('home');say('लॉगिन सफल।','success');
+ renderTabs();await loadPortalBackground();if(portalBgChannel)sb.removeChannel(portalBgChannel);portalBgChannel=sb.channel('portal-background-live').on('postgres_changes',{event:'*',schema:'public',table:'portal_background_photos'},()=>loadPortalBackground(true)).subscribe();await showTab('home');say('लॉगिन सफल।','success');
 }
 function renderTabs(){
- const names=profile.role==='admin'?[['home','Dashboard'],['faculty','Faculty'],['duty','Duty Assign'],['payments','Payments'],['exams','Exam Schedule'],['requests','Requests'],['cbt_rules','CBT Duty Rules']]:[['home','Dashboard'],['duty','My Duties'],['payments','My Payments'],['exams','Exam Schedule'],['attendance','Attendance'],['requests','My Requests'],['cbt_rules','CBT Duty Rules']];
+ const names=profile.role==='admin'?[['home','Dashboard'],['faculty','Faculty'],['duty','Duty Assign'],['payments','Payments'],['exams','Exam Schedule'],['requests','Requests'],['cbt_rules','CBT Duty Rules'],['background','🖼️ Background Photos']]:[['home','Dashboard'],['duty','My Duties'],['payments','My Payments'],['exams','Exam Schedule'],['attendance','Attendance'],['requests','My Requests'],['cbt_rules','CBT Duty Rules']];
  $('tabs').innerHTML=names.map(([k,v])=>`<button class="${tab===k?'':'secondary'}" data-tab="${k}">${v}</button>`).join('');
  $('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 }
@@ -254,8 +262,32 @@ function paymentSummary(ds,fs=[],admin=false,pays=[]){
  const monthly=grouped(mine).map(g=>`<h3>${g.key==='unknown'?'तारीख उपलब्ध नहीं':monthLabel(g.key+'-01')}</h3>${g.items.map(p=>{const d=ds.find(x=>String(x.id)===String(p.duty_id));return `<div class="item"><b>₹${Number(p.amount).toFixed(2)}</b> · ${p.status==='paid'?'Paid':'Pending'}<br><small>${esc(d?.duty_title||'Duty')} · Duty: ${esc(d?.duty_date||'रिकॉर्ड सुरक्षित')} · Payment: ${esc(p.payment_date||'—')}</small></div>`;}).join('')}`).join('');
  return `<div class="card"><h2>💰 मेरा Month-wise Duty Payment</h2><span class="money">₹${mt.toFixed(2)}</span><p>Paid: <b>₹${mp.toFixed(2)}</b> · Pending: <b>₹${(mt-mp).toFixed(2)}</b></p>${monthly||'<p>अभी कोई Payment रिकॉर्ड नहीं है।</p>'}</div>`;
 }
+let portalBgTimer=null,portalBgChannel=null,portalBgUrls=[],portalBgIndex=0;
+async function loadPortalBackground(restart=false){
+ try{const {data,error}=await sb.from('portal_background_photos').select('id,public_url,sort_order').eq('is_active',true).order('sort_order',{ascending:true});if(error)throw error;portalBgUrls=(data||[]).map(x=>x.public_url).filter(Boolean);if(portalBgTimer){clearInterval(portalBgTimer);portalBgTimer=null;}if(!portalBgUrls.length){$('portalBg').style.backgroundImage='none';return;}
+  portalBgIndex=0;const paint=()=>{const url=portalBgUrls[portalBgIndex%portalBgUrls.length];$('portalBg').style.backgroundImage=`url("${url.replace(/["\\]/g,'')}")`;portalBgIndex++;};paint();if(portalBgUrls.length>1)portalBgTimer=setInterval(paint,7000);
+ }catch(e){console.warn('Background photos load failed:',e.message||e);}
+}
 async function showTab(t){tab=t;renderTabs();const v=$('view');v.innerHTML='<div class="card">लोड हो रहा है…</div>';
 try{
+ if(t==='background'){
+  if(profile.role!=='admin'){v.innerHTML='<div class="card">यह सुविधा केवल Admin के लिए है।</div>';return;}
+  const photos=await rows('portal_background_photos','sort_order');
+  v.innerHTML=`<div class="card"><h2>🖼️ Background Photo Manager</h2><p>यहाँ अपलोड की गई तस्वीरें Admin और Faculty दोनों के Dashboard पर अपने-आप स्लाइडशो में चलेंगी।</p><label>एक या अधिक फोटो चुनें</label><input id="bgPhotoFiles" type="file" accept="image/jpeg,image/png,image/webp" multiple><p class="muted">JPG, PNG या WebP · अधिकतम 5 MB प्रति फोटो।</p><button id="uploadBgPhotos">फोटो अपलोड करें</button><div id="bgUploadStatus" class="muted"></div></div><div class="card"><h2>अपलोड की गई तस्वीरें (${photos.length})</h2>${photos.map(p=>`<div class="item"><img class="bg-thumb" src="${esc(p.public_url)}" alt="Background photo"><p><span class="pill">${p.is_active?'Active':'Inactive'}</span></p><button class="danger" data-delete-bg="${esc(p.id)}">फोटो हटाएँ</button></div>`).join('')||'अभी कोई फोटो अपलोड नहीं है।'}</div>`;
+  $('uploadBgPhotos').onclick=async()=>{
+   const files=Array.from($('bgPhotoFiles').files||[]);if(!files.length)return say('पहले फोटो चुनें।','error');
+   const btn=$('uploadBgPhotos');btn.disabled=true;let done=0;
+   try{for(const file of files){if(!['image/jpeg','image/png','image/webp'].includes(file.type))throw new Error(file.name+' का format सही नहीं है।');if(file.size>5*1024*1024)throw new Error(file.name+' 5 MB से बड़ी है।');
+    const ext=file.type==='image/png'?'png':file.type==='image/webp'?'webp':'jpg';const path=`${me.id}/${crypto.randomUUID()}.${ext}`;
+    const up=await sb.storage.from('portal-backgrounds').upload(path,file,{contentType:file.type,upsert:false});if(up.error)throw up.error;
+    const pub=sb.storage.from('portal-backgrounds').getPublicUrl(path).data.publicUrl;
+    const ins=await sb.from('portal_background_photos').insert({storage_path:path,public_url:pub,created_by:me.id,sort_order:Date.now()+done});if(ins.error){await sb.storage.from('portal-backgrounds').remove([path]);throw ins.error;}done++;
+   }say(done+' फोटो सफलतापूर्वक अपलोड हो गईं।','success');await loadPortalBackground(true);showTab('background');
+   }catch(e){say('फोटो अपलोड नहीं हुई: '+(e.message||e),'error');}finally{btn.disabled=false;}
+  };
+  v.querySelectorAll('[data-delete-bg]').forEach(btn=>btn.onclick=async()=>{if(!confirm('क्या यह Background फोटो हटानी है?'))return;btn.disabled=true;const row=photos.find(x=>String(x.id)===btn.dataset.deleteBg);if(!row)return;const del=await sb.from('portal_background_photos').delete().eq('id',row.id);if(del.error){btn.disabled=false;return say('फोटो रिकॉर्ड नहीं हटा: '+del.error.message,'error');}const rm=await sb.storage.from('portal-backgrounds').remove([row.storage_path]);if(rm.error)return say('रिकॉर्ड हट गया, Storage से फोटो हटाने में समस्या: '+rm.error.message,'error');say('फोटो हटा दी गई।','success');await loadPortalBackground(true);showTab('background');});
+  return;
+ }
  if(t==='cbt_rules'){
   v.innerHTML=`<div class="card"><h2>💻 CBT Invigilator Rules & Regulations</h2><p>Computer Based Test (CBT) परीक्षा के दौरान सभी Invigilator/Faculty को नीचे दिए गए नियमों का पालन करना अनिवार्य है। ये सामान्य निर्देश हैं; परीक्षा एजेंसी/केंद्र अधीक्षक के विशेष निर्देश सर्वोपरि रहेंगे।</p>
   <h3>1. ड्यूटी शुरू होने से पहले</h3><ol><li>निर्धारित समय से 30–45 मिनट पहले परीक्षा केंद्र पहुँचे (यदि केंद्र द्वारा अलग Reporting Time दिया गया हो तो वही मान्य होगा)।</li><li>अपनी Duty, Shift, Lab/Room और Seat/Block की जानकारी लें।</li><li>Lab में कंप्यूटर और उम्मीदवारों के बैठने की व्यवस्था की प्रारंभिक जाँच करें।</li><li>उम्मीदवार का Admit Card/मान्य पहचान पत्र केंद्र के निर्देशानुसार जाँचें।</li><li>उम्मीदवार को निर्धारित Computer Seat पर बैठाएँ और परीक्षा शुरू होने से पहले अधिकृत निर्देश समझाएँ।</li></ol>
@@ -541,7 +573,7 @@ $('forgotBtn').onclick=async()=>{const email=$('loginId').value.trim().toLowerCa
 $('savePassBtn').onclick=async()=>{const p=$('newPass').value,p2=$('newPass2').value;if(p.length<8)return say('Password कम से कम 8 अक्षर का रखें।','error');if(p!==p2)return say('दोनों Password एक जैसे नहीं हैं।','error');$('savePassBtn').disabled=true;const {error}=await sb.auth.updateUser({password:p});$('savePassBtn').disabled=false;if(error)return say('Password सेव नहीं हुआ: '+error.message,'error');await sb.auth.signOut();$('resetCard').classList.add('hidden');$('auth').classList.remove('hidden');say('नया Password सेट हो गया। अब Email ID से Login करें।','success');};
 sb.auth.onAuthStateChange((event,session)=>{if(event==='PASSWORD_RECOVERY'){ $('regCard').classList.add('hidden');$('resetCard').classList.remove('hidden');$('auth').classList.remove('hidden');$('app').classList.add('hidden');say('अब नया Password लिखकर सेव करें।','success');}});
 $('showReg').onclick=()=>$('regCard').classList.remove('hidden');$('hideReg').onclick=()=>$('regCard').classList.add('hidden');
-$('logoutBtn').onclick=async()=>{await sb.auth.signOut();me=profile=null;$('app').classList.add('hidden');$('auth').classList.remove('hidden');say('आप Logout हो गए।');};
+$('logoutBtn').onclick=async()=>{await sb.auth.signOut();if(portalBgTimer)clearInterval(portalBgTimer);if(portalBgChannel)sb.removeChannel(portalBgChannel);portalBgTimer=null;portalBgChannel=null;$('portalBg').style.backgroundImage='none';me=profile=null;$('app').classList.add('hidden');$('auth').classList.remove('hidden');say('आप Logout हो गए।');};
 (async()=>{
  const isRecovery=location.href.includes('type=recovery') || new URLSearchParams(location.search).has('code');
  if(isRecovery){
