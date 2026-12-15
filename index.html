@@ -202,7 +202,7 @@ async function loadProfile(user){
  renderTabs();await loadPortalBackground();if(portalBgChannel)sb.removeChannel(portalBgChannel);portalBgChannel=sb.channel('portal-background-live').on('postgres_changes',{event:'*',schema:'public',table:'portal_background_photos'},()=>loadPortalBackground(true)).subscribe();await showTab('home');say('लॉगिन सफल।','success');
 }
 function renderTabs(){
- const names=profile.role==='admin'?[['home','Dashboard'],['faculty','Faculty'],['duty','Duty Assign'],['payments','Payments'],['exams','Exam Schedule'],['requests','Requests'],['cbt_rules','CBT Duty Rules'],['background','🖼️ Background Photos']]:[['home','Dashboard'],['duty','My Duties'],['payments','My Payments'],['exams','Exam Schedule'],['attendance','Attendance'],['requests','My Requests'],['cbt_rules','CBT Duty Rules']];
+ const names=profile.role==='admin'?[['home','Dashboard'],['faculty','Faculty'],['duty','Duty Assign'],['payments','Payments'],['exams','Exam Schedule'],['requests','Requests'],['cbt_rules','CBT Duty Rules'],['background','🖼️ Background Photos']]:[['home','Dashboard'],['duty','My Duties'],['payments','My Payments'],['upcoming','🟦 Upcoming Exams'],['completed','✅ Completed Exams'],['attendance','Attendance'],['requests','My Requests'],['cbt_rules','CBT Duty Rules']];
  $('tabs').innerHTML=names.map(([k,v])=>`<button class="${tab===k?'':'secondary'}" data-tab="${k}">${v}</button>`).join('');
  $('tabs').querySelectorAll('button').forEach(b=>b.onclick=()=>showTab(b.dataset.tab));
 }
@@ -464,6 +464,25 @@ try{
    $('editPaymentId').value=p.id;$('editPaymentAmount').value=Number(p.amount||0);$('editPaymentDate').value=p.payment_date||'';$('editPaymentStatus').value=p.status||'pending';
    $('paymentEditModal').classList.add('open');
   });
+ }
+ if(t==='upcoming'||t==='completed'){
+  if(profile.role!=='faculty'){v.innerHTML='<div class="card">यह सेक्शन केवल Faculty के लिए है।</div>';return;}
+  const [{data:myDuties,error:dutyError},allExams]=await Promise.all([
+   sb.from('portal_duties').select('duty_date,shift_name,lab_name,venue').eq('faculty_id',me.id),
+   rows('portal_exams','exam_date')
+  ]);
+  if(dutyError)throw dutyError;
+  const assignedDates=new Set((myDuties||[]).map(d=>String(d.duty_date||'')).filter(Boolean));
+  const today=localDateKey();
+  const matched=allExams.filter(e=>assignedDates.has(String(e.exam_date||'')));
+  const list=matched.filter(e=>t==='upcoming'?String(e.exam_date||'')>=today:String(e.exam_date||'')<today)
+   .sort((a,b)=>t==='upcoming'?String(a.exam_date).localeCompare(String(b.exam_date)):String(b.exam_date).localeCompare(String(a.exam_date)));
+  const heading=t==='upcoming'?'🟦 Upcoming Exams':'✅ Completed Exams';
+  v.innerHTML=`<div class="card"><h2>${heading} (${list.length})</h2>${list.map(e=>{
+   const duties=(myDuties||[]).filter(d=>String(d.duty_date||'')===String(e.exam_date||''));
+   return `<div class="item"><b>${esc(e.exam_name||'Exam')}</b><br><small>📅 ${esc(e.exam_date||'')}</small>${duties.map(d=>`<div class="muted">${esc(d.shift_name||'Shift निर्धारित नहीं')} · Room: ${esc(d.lab_name||d.venue||'निर्धारित नहीं')}</div>`).join('')}</div>`;
+  }).join('')||`<p class="muted">${t==='upcoming'?'अभी कोई Upcoming Exam नहीं है।':'अभी कोई Completed Exam नहीं है।'}</p>`}</div>`;
+  return;
  }
  if(t==='exams'){
   let es=await rows('portal_exams','exam_date');
