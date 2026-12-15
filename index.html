@@ -208,6 +208,14 @@ function renderTabs(){
 }
 async function rows(table,order='created_at'){let q=sb.from(table).select('*').order(order,{ascending:false});let {data,error}=await q;if(error)throw error;return data||[]}
 function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function localDateKey(){const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+function examStatusCards(exams,duties,admin=false){
+ const today=localDateKey(),assigned=(exams||[]).filter(e=>(duties||[]).some(d=>String(d.duty_date||'')===String(e.exam_date||'')));
+ const upcoming=assigned.filter(e=>String(e.exam_date||'')>=today).sort((a,b)=>String(a.exam_date).localeCompare(String(b.exam_date)));
+ const completed=assigned.filter(e=>String(e.exam_date||'')<today).sort((a,b)=>String(b.exam_date).localeCompare(String(a.exam_date)));
+ const card=(e)=>{const ds=(duties||[]).filter(d=>String(d.duty_date||'')===String(e.exam_date||''));const dutyInfo=ds.map(d=>`<div class="muted">${admin?`<b>${esc(d.faculty_name||'')}</b> · `:''}${esc(d.shift_name||'Shift निर्धारित नहीं')} · Room: ${esc(d.lab_name||d.venue||'निर्धारित नहीं')}</div>`).join('');return `<div class="item"><b>${esc(e.exam_name||'Exam')}</b><br><small>📅 ${esc(e.exam_date||'')}</small>${dutyInfo}</div>`;};
+ return `<div class="card"><h2>🟦 Upcoming Exams (${upcoming.length})</h2>${upcoming.map(card).join('')||'<p class="muted">अभी कोई Upcoming Exam नहीं है।</p>'}</div><div class="card"><h2>✅ Completed Exams (${completed.length})</h2>${completed.map(card).join('')||'<p class="muted">अभी कोई Completed Exam नहीं है।</p>'}</div>`;
+}
 function dutyCard(d,admin=false,payment=null,faculty=null){
  const checkin=d.checked_in_at?`<p><span class="pill ${d.is_late?'late':'ontime'}">${d.is_late?'Late Check-in':'समय पर Check-in'}</span> <small>${esc(d.checked_in_at)}</small></p>`:'';
  const action=!admin&&!d.checked_in_at?`<button data-checkin="${esc(d.id)}">Duty Check-in करें</button>`:'';
@@ -309,6 +317,7 @@ try{
   const centerName=center?.center_name||'';const centerLink=center?.location_url||'';
   const safeCenterLink=/^https:\/\/(www\.)?(google\.com\/maps|maps\.app\.goo\.gl)\//i.test(centerLink)?centerLink:'';
   v.innerHTML=`<div class="card"><h2>🏢 परीक्षा केंद्र की जानकारी</h2>${centerError?`<p class="warn">Center Settings लोड नहीं हुईं। Admin से SQL Setup चलवाएँ। विवरण: ${esc(centerError.message)}</p>`:''}<p><b>Center Name:</b> ${esc(centerName||'Admin ने अभी Center Name सेट नहीं किया है।')}</p><p><b>Center Location:</b> ${safeCenterLink?`<a href="${esc(safeCenterLink)}" target="_blank" rel="noopener noreferrer">📍 Google Maps में लोकेशन खोलें</a>`:'लोकेशन लिंक उपलब्ध नहीं है।'}</p></div>`+(profile.role==='admin'?`<div class="card"><h2>⚙️ Center Details सेट करें</h2><label>Center Name</label><input id="centerNameInput" maxlength="200" value="${esc(centerName)}" placeholder="परीक्षा केंद्र का नाम"><label>Google Maps Location Link</label><input id="centerLocationInput" type="url" value="${esc(centerLink)}" placeholder="https://maps.google.com/..."><button id="saveCenterDetails">Center Details Save करें</button><p class="muted">Google Maps में केंद्र खोलें → Share → Copy link करके यहाँ पेस्ट करें।</p></div>`:'');
+  v.innerHTML+=examStatusCards(es,ds||[],profile.role==='admin');
   if($('saveCenterDetails'))$('saveCenterDetails').onclick=async()=>{
    const center_name=$('centerNameInput').value.trim(),location_url=$('centerLocationInput').value.trim();
    if(!center_name)return say('Center Name भरें।','error');
@@ -470,7 +479,8 @@ try{
    const assignedDates=new Set((myDuties||[]).map(d=>String(d.duty_date||'')).filter(Boolean));
    es=es.filter(e=>assignedDates.has(String(e.exam_date||'')));
   }
-  v.innerHTML=(profile.role==='admin'?`<div class="card"><h2>Exam Schedule जोड़ें</h2><label>Exam का नाम</label><input id="eName" placeholder="Exam name"><label>तारीख</label><input id="eDate" type="date"><button id="saveExam">Schedule Publish करें</button></div>`:'')+`<div class="card"><h2>Exam Schedule</h2>${es.map(e=>`<div class="item"><b>${esc(e.exam_name)}</b><br><small>${esc(e.exam_date||'')}</small>${profile.role==='admin'?`<br><button data-edit-exam="${esc(e.id)}">✏️ Edit Schedule</button><button class="danger" data-delete-exam="${esc(e.id)}">🗑️ Delete Schedule</button>`:''}</div>`).join('')||(profile.role==='admin'?'कोई Exam Schedule नहीं है।':'आपकी किसी भी Duty की तारीख पर Exam Schedule उपलब्ध नहीं है।')}</div>`;
+  let examDutyQuery=sb.from('portal_duties').select('*');if(profile.role!=='admin')examDutyQuery=examDutyQuery.eq('faculty_id',me.id);const {data:examDuties,error:examDutiesError}=await examDutyQuery;if(examDutiesError)throw examDutiesError;
+  v.innerHTML=(profile.role==='admin'?`<div class="card"><h2>Exam Schedule जोड़ें</h2><label>Exam का नाम</label><input id="eName" placeholder="Exam name"><label>तारीख</label><input id="eDate" type="date"><button id="saveExam">Schedule Publish करें</button></div>`:'')+examStatusCards(es,examDuties||[],profile.role==='admin')+`<div class="card"><h2>Exam Schedule</h2>${es.map(e=>`<div class="item"><b>${esc(e.exam_name)}</b><br><small>${esc(e.exam_date||'')}</small>${profile.role==='admin'?`<br><button data-edit-exam="${esc(e.id)}">✏️ Edit Schedule</button><button class="danger" data-delete-exam="${esc(e.id)}">🗑️ Delete Schedule</button>`:''}</div>`).join('')||(profile.role==='admin'?'कोई Exam Schedule नहीं है।':'आपकी किसी भी Duty की तारीख पर Exam Schedule उपलब्ध नहीं है।')}</div>`;
   if($('saveExam'))$('saveExam').onclick=async()=>{const exam_name=$('eName').value.trim(),exam_date=$('eDate').value;if(!exam_name||!exam_date)return say('Exam का नाम और तारीख भरें।','error');$('saveExam').disabled=true;const {error}=await sb.from('portal_exams').insert({exam_name,exam_date});$('saveExam').disabled=false;if(error)return say('Exam Schedule सेव नहीं हुआ: '+error.message,'error');say('Exam Schedule publish हो गया।','success');showTab('exams');};
   if(profile.role==='admin'){
    v.querySelectorAll('[data-edit-exam]').forEach(btn=>btn.onclick=()=>{const e=es.find(x=>String(x.id)===String(btn.dataset.editExam));if(!e)return say('Exam रिकॉर्ड नहीं मिला।','error');$('editExamId').value=e.id;$('editExamName').value=e.exam_name||'';$('editExamDate').value=e.exam_date||'';$('examEditModal').classList.add('open');});
