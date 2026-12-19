@@ -45,6 +45,7 @@ nav#tabs button:not(.secondary){background:linear-gradient(100deg,#416df0,#3155c
 body{background:transparent!important}
 #app,header,main,footer{position:relative;z-index:1}
 .bg-thumb{width:100%;max-height:150px;object-fit:cover;border-radius:12px;border:1px solid var(--line)}
+#welcomeNoticeModal{position:fixed;inset:0;z-index:10010;background:#07142fbb;display:none;align-items:center;justify-content:center;padding:16px}#welcomeNoticeModal.open{display:flex}#welcomeNoticePanel{width:min(560px,100%);max-height:85vh;overflow:auto;background:#fff;border-radius:20px;padding:24px;box-shadow:0 24px 80px #07142f66}#welcomeNoticePanel h2{color:#1d3970;margin:0 0 14px}#welcomeNoticeMessage{white-space:pre-wrap;line-height:1.65;font-size:16px;color:#24334b}#welcomeNoticePanel button{width:100%;margin-top:18px}
 </style>
 </head>
 <body>
@@ -149,6 +150,9 @@ body{background:transparent!important}
  </div>
 </div>
 
+<div id="welcomeNoticeModal" role="dialog" aria-modal="true" aria-labelledby="welcomeNoticeTitle">
+ <div id="welcomeNoticePanel"><h2 id="welcomeNoticeTitle">📢 महत्वपूर्ण सूचना</h2><div id="welcomeNoticeMessage"></div><button id="closeWelcomeNotice">ठीक है, समझ गया</button></div>
+</div>
 <footer>MIMT Faculty Portal · सुरक्षित लॉगिन के लिए अपना Password किसी से साझा न करें।</footer>
 <script>
 const SUPABASE_URL='https://gphopssqakubswmtwnjw.supabase.co';
@@ -159,6 +163,23 @@ let me=null,profile=null,tab='home';
 const LATE_WARNING='जो भी फैकल्टी निर्धारित Reporting Time पर नहीं पहुँचेगी, उसकी अगली बार ड्यूटी नहीं लगाई जाएगी। कृपया समय का विशेष ध्यान रखें। समय पर रिपोर्ट करना अनिवार्य है।';
 const $=id=>document.getElementById(id);
 function say(t,kind=''){const n=$('notice');n.textContent=t;n.className='msg '+kind;}
+async function loadWelcomeNotice(showPopup=false){
+ try{
+  const {data,error}=await sb.from('portal_welcome_notice').select('title,message,is_active').eq('id',1).maybeSingle();
+  if(error)throw error;
+  if(data?.is_active&&data.message){
+   if(showPopup){$('welcomeNoticeTitle').textContent=data.title||'📢 महत्वपूर्ण सूचना';$('welcomeNoticeMessage').textContent=data.message;$('welcomeNoticeModal').classList.add('open');}
+   if($('adminWelcomeTitle'))$('adminWelcomeTitle').value=data.title||'';
+   if($('adminWelcomeMessage'))$('adminWelcomeMessage').value=data.message||'';
+   if($('adminWelcomeActive'))$('adminWelcomeActive').checked=true;
+  }else{
+   if($('adminWelcomeActive'))$('adminWelcomeActive').checked=false;
+   if(showPopup&&data?.is_active===false){};
+  }
+ }catch(e){console.warn('Welcome notice load failed:',e.message||e);}
+}
+$('closeWelcomeNotice').onclick=()=>$('welcomeNoticeModal').classList.remove('open');
+$('welcomeNoticeModal').addEventListener('click',e=>{if(e.target===$('welcomeNoticeModal'))$('welcomeNoticeModal').classList.remove('open');});
 async function loadPublicAppRelease(){
  const link=$('publicAppDownload'),note=$('publicAppNote');if(!link)return;
  try{const {data,error}=await sb.from('portal_app_release').select('app_name,version,public_url').eq('id',1).maybeSingle();
@@ -207,7 +228,7 @@ async function loadProfile(user){
  if(error||!data){say('लॉगिन हुआ, लेकिन Portal Profile नहीं मिली। Admin से सेटअप जाँचें।','error');await sb.auth.signOut();return;}
  me=user;profile=data;$('auth').classList.add('hidden');$('app').classList.remove('hidden');
  $('welcome').textContent='नमस्ते, '+data.full_name;$('roleText').textContent=data.role==='admin'?'Admin':'Faculty';
- renderTabs();await loadPortalBackground();if(portalBgChannel)sb.removeChannel(portalBgChannel);portalBgChannel=sb.channel('portal-background-live').on('postgres_changes',{event:'*',schema:'public',table:'portal_background_photos'},()=>loadPortalBackground(true)).subscribe();await showTab('home');say('लॉगिन सफल।','success');
+ renderTabs();await loadPortalBackground();if(portalBgChannel)sb.removeChannel(portalBgChannel);portalBgChannel=sb.channel('portal-background-live').on('postgres_changes',{event:'*',schema:'public',table:'portal_background_photos'},()=>loadPortalBackground(true)).subscribe();await showTab('home');await loadWelcomeNotice(profile.role==='faculty');say('लॉगिन सफल।','success');
 }
 function renderTabs(){
  const names=profile.role==='admin'?[['home','Dashboard'],['faculty','Faculty'],['duty','Duty Assign'],['payments','Payments'],['exams','Exam Schedule'],['requests','Requests'],['cbt_rules','CBT Duty Rules'],['background','🖼️ Background Photos'],['app_manager','📲 App Management']]:[['home','Dashboard'],['duty','My Duties'],['payments','My Payments'],['upcoming','🟦 Upcoming Exams'],['completed','✅ Completed Exams'],['attendance','Attendance'],['requests','My Requests'],['cbt_rules','CBT Duty Rules']];
@@ -226,7 +247,7 @@ function examStatusCards(exams,duties,admin=false){
 }
 function dutyCard(d,admin=false,payment=null,faculty=null){
  const checkin=d.checked_in_at?`<p><span class="pill ${d.is_late?'late':'ontime'}">${d.is_late?'Late Check-in':'समय पर Check-in'}</span> <small>${esc(d.checked_in_at)}</small></p>`:'';
- const action=!d.checked_in_at?(admin?`<button data-admin-checkin="${esc(d.id)}">Admin द्वारा Duty Check-in</button>`:`<button data-checkin="${esc(d.id)}">Duty Check-in करें</button>`):'';
+ const action=!admin&&!d.checked_in_at?`<button data-checkin="${esc(d.id)}">Duty Check-in करें</button>`:'';
  const photo='';
  let pay='';
  const edit=admin?`<button data-edit-duty="${esc(d.id)}">✏️ Edit Duty</button>`:'';
@@ -344,6 +365,18 @@ try{
   const centerName=center?.center_name||'';const centerLink=center?.location_url||'';
   const safeCenterLink=/^https:\/\/(www\.)?(google\.com\/maps|maps\.app\.goo\.gl)\//i.test(centerLink)?centerLink:'';
   v.innerHTML=`<div class="card"><h2>🏢 परीक्षा केंद्र की जानकारी</h2>${centerError?`<p class="warn">Center Settings लोड नहीं हुईं। Admin से SQL Setup चलवाएँ। विवरण: ${esc(centerError.message)}</p>`:''}<p><b>Center Name:</b> ${esc(centerName||'Admin ने अभी Center Name सेट नहीं किया है।')}</p><p><b>Center Location:</b> ${safeCenterLink?`<a href="${esc(safeCenterLink)}" target="_blank" rel="noopener noreferrer">📍 Google Maps में लोकेशन खोलें</a>`:'लोकेशन लिंक उपलब्ध नहीं है।'}</p></div>`+(profile.role==='admin'?`<div class="card"><h2>⚙️ Center Details सेट करें</h2><label>Center Name</label><input id="centerNameInput" maxlength="200" value="${esc(centerName)}" placeholder="परीक्षा केंद्र का नाम"><label>Google Maps Location Link</label><input id="centerLocationInput" type="url" value="${esc(centerLink)}" placeholder="https://maps.google.com/..."><button id="saveCenterDetails">Center Details Save करें</button><p class="muted">Google Maps में केंद्र खोलें → Share → Copy link करके यहाँ पेस्ट करें।</p></div>`:'');
+  if(profile.role==='admin'){
+   v.insertAdjacentHTML('beforeend',`<div class="card"><h2>📢 Welcome Notice सेट करें</h2><label>Notice का Title</label><input id="adminWelcomeTitle" maxlength="120" placeholder="जैसे महत्वपूर्ण सूचना"><label>Faculty के लिए संदेश</label><textarea id="adminWelcomeMessage" rows="5" maxlength="3000" placeholder="यहाँ सभी Faculty के लिए सूचना लिखें..."></textarea><label style="display:flex;align-items:center;gap:8px"><input id="adminWelcomeActive" type="checkbox" checked style="width:auto"> Notice चालू रखें</label><button id="saveWelcomeNotice">Notice Publish / Update करें</button><p class="muted">यह सूचना Faculty के अगले Login पर Popup में दिखाई देगी।</p></div>`);
+   await loadWelcomeNotice(false);
+   $('saveWelcomeNotice').onclick=async()=>{
+    const title=$('adminWelcomeTitle').value.trim()||'📢 महत्वपूर्ण सूचना',message=$('adminWelcomeMessage').value.trim(),is_active=$('adminWelcomeActive').checked;
+    if(is_active&&!message)return say('पहले Notice का संदेश लिखें।','error');
+    const btn=$('saveWelcomeNotice');btn.disabled=true;
+    const {error}=await sb.from('portal_welcome_notice').upsert({id:1,title,message,is_active,updated_by:me.id,updated_at:new Date().toISOString()},{onConflict:'id'});
+    btn.disabled=false;if(error)return say('Welcome Notice सेव नहीं हुआ: '+error.message+'। Supabase में Welcome Notice SQL चलाएँ।','error');
+    say(is_active?'Welcome Notice Publish हो गया। Faculty के अगले Login पर दिखेगा।':'Welcome Notice बंद कर दिया गया।','success');
+   };
+  }
   if($('saveCenterDetails'))$('saveCenterDetails').onclick=async()=>{
    const center_name=$('centerNameInput').value.trim(),location_url=$('centerLocationInput').value.trim();
    if(!center_name)return say('Center Name भरें।','error');
@@ -380,20 +413,6 @@ try{
   const facultyById=new Map((fs||[]).map(f=>[String(f.id),f]));
   v.innerHTML=(profile.role==='admin'?`<div class="card"><h2>नई Duty Assign करें</h2><label>Faculty</label><select id="dFaculty">${fs.filter(x=>x.role==='faculty').map(x=>`<option value="${esc(x.id)}">${esc(x.full_name)} (${esc(x.login_id)})</option>`).join('')}</select><label>Duty</label><input id="dTitle" placeholder="जैसे Exam Duty"><div class="row"><div><label>तारीख</label><input id="dDate" type="date"></div><div><label>Shift</label><select id="dShift"><option value="Shift 1">Shift 1</option><option value="Shift 2">Shift 2</option><option value="Shift 3">Shift 3</option><option value="Shift 4">Shift 4</option></select></div><div><label>Room</label><input id="dRoom" placeholder="जैसे Room 101"></div></div><div class="row"><div><label>Reporting Time</label><input id="dTime" type="time" value="07:30"></div><div><label>Check-in शुरू होने का समय</label><input id="dCheckinStart" type="time" value="07:00" required></div><div><label>Check-in बंद होने का समय</label><input id="dCheckinEnd" type="time" value="09:00" required></div></div><button id="saveDuty">Duty Assign करें</button><p class="muted">हर Duty के लिए Check-in की शुरुआत और समाप्ति का समय अलग सेट करें।</p></div>`:'')+`<div class="card"><h2>${profile.role==='admin'?'सभी Duties':'मेरी Duties / Notifications'}</h2>${profile.role==='admin'?`<div class="duty-filters"><div><label>Faculty के नाम से Filter</label><select id="dutyFacultyFilter"><option value="">सभी Faculty</option>${fs.filter(x=>x.role==='faculty').map(x=>`<option value="${esc(x.id)}">${esc(x.full_name)} (${esc(x.login_id)})</option>`).join('')}</select></div><div><label>Duty Search</label><input id="dutySearch" placeholder="नाम, Login ID, Room, Shift खोजें"></div></div><div class="duty-count" id="dutyCount"></div>`:''}<div id="dutyList">${displayDuties.map(d=>dutyCard(d,profile.role==='admin',null,facultyById.get(String(d.faculty_id)))).join('')||'अभी कोई Duty नहीं है।'}</div></div>`;
   if(profile.role==='admin'){
-   v.querySelectorAll('[data-admin-checkin]').forEach(btn=>btn.onclick=async()=>{
-    const id=Number(btn.dataset.adminCheckin);
-    const duty=(ds||[]).find(x=>Number(x.id)===id);
-    if(!duty)return say('Duty रिकॉर्ड नहीं मिला। पेज Refresh करें।','error');
-    if(!confirm('क्या आप इस Faculty की तरफ से Duty Check-in करना चाहते हैं? रिकॉर्ड में Admin का नाम सुरक्षित होगा।'))return;
-    btn.disabled=true;
-    try{
-     const {data,error}=await sb.rpc('admin_faculty_duty_checkin',{p_duty_id:id,p_photo_path:null});
-     if(error)throw new Error(error.message);
-     if(data&&data.success===false)throw new Error(data.message||'Check-in असफल रहा।');
-     say('Admin द्वारा Faculty का Duty Check-in सफल हुआ।','success');
-     await showTab('duty');
-    }catch(err){btn.disabled=false;say('Admin Duty Check-in नहीं हुआ: '+(err.message||String(err)),'error');}
-   });
    const renderDutyList=()=>{
     const facultyId=$('dutyFacultyFilter').value,term=$('dutySearch').value.trim().toLowerCase();
     let visible=0;
